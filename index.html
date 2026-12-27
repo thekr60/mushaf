@@ -38,6 +38,12 @@ small{color:var(--mute);font-size:13px}
 #page img{display:block;max-width:none;height:auto}
 #page i{position:absolute;background:#FFD43B;mix-blend-mode:multiply;border-radius:8px}
 #jump{width:90px}
+#voice{max-width:1100px;margin:auto;padding:0 16px 12px}
+#voice form{display:flex;gap:8px}#say{flex:1;min-width:0}
+#mic{display:flex;gap:6px;align-items:center;background:var(--o);border-color:var(--o);color:#fff;font-weight:700;white-space:nowrap}
+#mic[aria-pressed=true]{background:#c0392b;border-color:#c0392b}
+#hits{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+#hits .q{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
 </style>
 </head>
@@ -46,6 +52,11 @@ small{color:var(--mute);font-size:13px}
 <h1>المصحف والمتطابقات</h1>
 <nav><button data-v="p">المصحف</button><button data-v="s">السور</button><button data-v="m">المتطابقات</button></nav>
 </header>
+<div id="voice">
+ <form id="find"><button type="button" id="mic" aria-pressed="false">🎤 <span>اقرأ آية</span></button><input id="say" placeholder="اقرأ الآية أو اكتبها هنا" aria-label="نص الآية"><button>ابحث</button></form>
+ <p role="status"><small id="heard"></small></p>
+ <div id="hits"></div>
+</div>
 <main>
 <section id="side" aria-label="القائمة"></section>
 <section aria-label="صفحة المصحف">
@@ -56,7 +67,7 @@ small{color:var(--mute);font-size:13px}
 </main>
 <script>
 const $=s=>document.querySelector(s);
-let D,view='p',page=1,group=null,occ=0,query='',order='pos';
+let D,solo=null,view='p',page=1,group=null,occ=0,query='',order='pos';
 const plain=t=>t.normalize('NFD').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/[أإآٱا]/g,'').replace(/ى/g,'ي').replace(/[ؤئء]/g,'').replace(/\s+/g,' ').trim();
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const surahStart=[];
@@ -66,10 +77,11 @@ function draw(){
  const img=$('#img'),small=page<3,W=small?843:807,H=small?1140:1205;
  $('#page').style.aspectRatio=W+'/'+H;img.src=file(page);img.style.width=3372/W*100+'%';img.style.marginLeft=-((page-1)%4)*843/W*100+'%';img.alt='صفحة '+page+' من المصحف';
  $('#page').querySelectorAll('i').forEach(e=>e.remove());
- if(group!=null)D.m[group].forEach(i=>{const a=D.a[i];if(a[2]!==page)return;
+ const marks=group!=null?D.m[group]:solo!=null?[solo]:[],active=group!=null?D.m[group][occ]:solo;
+ marks.forEach(i=>{const a=D.a[i];if(a[2]!==page)return;
   a[3].forEach(([l,lo,hi])=>{const h=small?50:66,cy=small?414+52.7*l:112+70.4*l,m=el('i');
    Object.assign(m.style,{left:lo/W*100+'%',width:(hi-lo)/W*100+'%',top:(cy-h/2)/H*100+'%',height:h/H*100+'%'});
-   if(i!==D.m[group][occ])m.style.opacity=.6;
+   if(i!==active)m.style.opacity=.6;
    $('#page').append(m)})});
  $('#jump').value=page;$('#prev').disabled=page<=1;$('#next').disabled=page>=604;
  const on=[...new Set(D.a.filter(a=>a[2]===page).map(a=>D.s[a[0]-1]))];
@@ -110,11 +122,58 @@ function route(){const [v,a,b]=location.hash.slice(1).split('-');
  if(v==='m'){view='m';const g=+a-1;if(D.m[g]){pick(g,D.m[g][+b-1]!=null?+b-1:0);return}group=null}
  else{view='p';group=null;page=Math.min(604,Math.max(1,+a||1))}
  side();draw()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;if(view!=='m')group=null;side();draw();hash()});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;solo=null;if(view!=='m')group=null;side();draw();hash()});
 $('#prev').onclick=()=>go(page-1);$('#next').onclick=()=>go(page+1);$('#jump').onchange=e=>go(+e.target.value);
 addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;if(e.key==='ArrowLeft')go(page+1);if(e.key==='ArrowRight')go(page-1)});
 let x0,y0;$('#page').addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
 $('#page').addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))go(page+(dx>0?1:-1))});
+// voice search
+const norm=t=>t.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'').replace(/[^\u0621-\u064A ]/g,' ').replace(/\s+/g,' ').trim();
+// the opening letters are heard as their names
+const letters=[['الف لام ميم صاد','المص'],['الف لام ميم را','المر'],['الف لام ميم','الم'],['الف لام را','الر'],['كاف ها يا عين صاد','كهيعص'],['طا سين ميم','طسم'],['حا ميم','حم'],['يا سين','يس'],['طا ها','طه'],['طا سين','طس'],['عين سين قاف','عسق']];
+const grams=t=>{const c=' '+t+' ',g=new Set();for(let i=0;i<c.length-2;i++)g.add(c.slice(i,i+3));return g};
+let V;
+const load=()=>V||(V=fetch('search.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>a.map(t=>{const n=norm(t);return{n,g:grams(n)}})).catch(e=>{V=null;throw e}));
+function rank(text,index){let q=norm(text);for(const[a,b]of letters)q=q.replace(norm(a),b);
+ if(q.length<2)return[];const Q=grams(q),out=[];
+ index.forEach((v,i)=>{let c=0;for(const g of Q)if(v.g.has(g))c++;
+  const inside=c/Q.size,cover=c/v.g.size;
+  let s=.75*inside+.25*Math.min(1,cover);
+  if(v.n===q)s=2;else if((' '+v.n+' ').includes(' '+q+' '))s=1+q.length/v.n.length/2;
+  if(s>.5)out.push([s,i])});
+ return out.sort((a,b)=>b[0]-a[0]||a[1]-b[1])}
+const groupOf=i=>D.m.findIndex(g=>g.includes(i));
+function open_(i){const g=groupOf(i);
+ if(g>=0){view='m';solo=null;query='';pick(g,D.m[g].indexOf(i))}
+ else{view='p';group=null;solo=i;page=D.a[i][2];side();draw();history.replaceState(null,'','#p-'+page)}
+ setTimeout(()=>$('#page').scrollIntoView({behavior:'smooth',block:'nearest'}),50)}
+async function search(text){const box=$('#hits'),say=$('#heard');box.textContent='';say.textContent='جارٍ البحث…';
+ let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';return}
+ const r=rank(text,index);
+ if(!r.length){say.textContent='لم أجد آية قريبة من: «'+text+'». أعد القراءة أو اكتب جزءاً أطول.';return}
+ // repeats of the same verse count as one result
+ const seen=new Set(),top=[];for(const[s,i]of r){const g=groupOf(i),k=g<0?'a'+i:'g'+g;if(seen.has(k))continue;seen.add(k);top.push([s,i]);if(top.length===5)break}
+ // jump only when no other verse also holds the whole phrase
+ const sure=top.length===1||(top[1][0]<1&&(top[0][0]>=1||(top[0][0]>=.8&&top[0][0]-top[1][0]>=.12)));
+ if(sure){const i=top[0][1],a=D.a[i];say.textContent='سورة '+D.s[a[0]-1]+'، الآية '+a[1];open_(i);return}
+ say.textContent='وجدت أكثر من آية قريبة، اختر:';
+ top.forEach(([,i])=>{const a=D.a[i],g=groupOf(i),b=el('button','item');const left=el('span');
+  left.append(el('div','q',D.t[i]),el('small',null,'سورة '+D.s[a[0]-1]+' • الآية '+a[1]));b.append(left);
+  if(g>=0)b.append(el('span','badge',D.m[g].length+'×'));b.onclick=()=>{box.textContent='';say.textContent='';open_(i)};box.append(b)})}
+$('#find').onsubmit=e=>{e.preventDefault();const t=$('#say').value.trim();if(t&&D)search(t)};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,mic=$('#mic');let rec=null;
+if(!SR){mic.hidden=true;$('#say').placeholder='اكتب جزءاً من الآية';$('#heard').textContent='متصفحك لا يدعم البحث بالصوت. جرّب Chrome أو Safari، أو اكتب الآية.'}
+else mic.onclick=()=>{if(rec){rec.stop();return}
+ load().catch(()=>{});
+ let text='',failed='';rec=new SR();rec.lang='ar-SA';rec.interimResults=true;rec.continuous=false;
+ const label=on=>{mic.setAttribute('aria-pressed',on);mic.querySelector('span').textContent=on?'أستمع… اضغط للإنهاء':'اقرأ آية'};
+ rec.onresult=e=>{text=[...e.results].map(x=>x[0].transcript).join(' ');$('#say').value=text};
+ rec.onerror=e=>{failed=e.error};
+ rec.onend=()=>{rec=null;label(false);
+  if(text&&D)search(text);
+  else $('#heard').textContent=failed==='not-allowed'||failed==='service-not-allowed'?'لم يُسمح باستخدام الميكروفون. اسمح به من إعدادات المتصفح.':failed==='network'?'التعرّف على الصوت يحتاج إلى الإنترنت.':'لم أسمع شيئاً. اضغط وأعد القراءة.'};
+ $('#hits').textContent='';$('#heard').textContent='';label(true);
+ try{rec.start()}catch{rec=null;label(false)}};
 fetch('data.json').then(r=>r.json()).then(d=>{D=d;D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('hashchange',route)})
  .catch(()=>{$('#side').textContent='تعذّر تحميل البيانات. أعد تحميل الصفحة.'});
 </script>
