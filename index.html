@@ -9,8 +9,8 @@
 @font-face{font-family:"Q";src:url(q.woff2)}
 @font-face{font-family:"Plex";font-weight:400;src:url(ar400.woff2);unicode-range:U+0600-06FF}
 @font-face{font-family:"Plex";font-weight:600 700;src:url(ar700.woff2);unicode-range:U+0600-06FF}
-:root{--bg:#FBF7F0;--card:#fff;--ink:#1B1511;--mute:#7d6e61;--line:#E3CFB8;--o:#EE7B30}
-@media (prefers-color-scheme:dark){:root{--bg:#171310;--card:#221c17;--ink:#f3ece2;--mute:#b3a393;--line:#43362a}}
+:root{--bg:#FBF7F0;--card:#fff;--ink:#1B1511;--mute:#7d6e61;--line:#E3CFB8;--o:#EE7B30;--blue:#1565d8}
+@media (prefers-color-scheme:dark){:root{--bg:#171310;--card:#221c17;--ink:#f3ece2;--mute:#b3a393;--line:#43362a;--blue:#6fb0ff}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.6 "Plex",system-ui,sans-serif}
@@ -49,7 +49,7 @@ body.listing #list{max-height:none;overflow:visible}
 .occ[aria-current=true]{border-color:var(--o);box-shadow:inset -5px 0 var(--o)}
 .occ b{font-size:14px}
 .occ .q{display:block;font-size:22px}
-.occ mark{background:none;color:var(--o);font-weight:700}
+mark{background:none;font-weight:700}mark.n{color:var(--o)}mark.d{color:var(--blue)}
 h2{font-size:18px}
 </style>
 </head>
@@ -111,26 +111,30 @@ function render(push){
 function go(p){page=Math.min(604,Math.max(1,p|0||1));draw();history.replaceState(null,'',address())}
 function pick(k,g,o,push=true){const list=lists()[k];kind=k;group=g;occ=o;view='g';all=solo=null;page=D.a[list[g][o]][2];render(push);scrollTo({top:0})}
 
-// words of one verse that are not shared with every other verse in its group
-function differing(g,i){const words=D.t[i].split(' '),key=words.map(norm),keep=key.map(k=>!!k);
- const shared=key.map(()=>true);
- g.forEach(j=>{if(j===i)return;const b=D.t[j].split(' ').map(norm).filter(Boolean),a=key.filter(Boolean);
+// each word: 0 the same in every verse of the group, 1 nearly the same (وكلا / فكلا), 2 different
+const bare=w=>w.replace(/^[وفلب]{1,2}(?=.{2})/,'').replace(/^ال(?=.{2})/,'');
+function edits(a,b){let p=Array.from({length:b.length+1},(_,i)=>i);for(let x=1;x<=a.length;x++){const c=[x];for(let y=1;y<=b.length;y++)c[y]=Math.min(p[y]+1,c[y-1]+1,p[y-1]+(a[x-1]===b[y-1]?0:1));p=c}return p[b.length]}
+const near=(a,b)=>bare(a)===bare(b)||(Math.min(a.length,b.length)>=3&&edits(a,b)<=1)||(Math.min(a.length,b.length)>=6&&a.slice(0,3)===b.slice(0,3)&&edits(a,b)<=2);
+function differing(g,i){const words=D.t[i].split(' '),key=words.map(norm),a=key.filter(Boolean),level=a.map(()=>0);
+ g.forEach(j=>{if(j===i)return;const b=D.t[j].split(' ').map(norm).filter(Boolean);
   const L=Array.from({length:a.length+1},()=>new Array(b.length+1).fill(0));
   for(let x=a.length-1;x>=0;x--)for(let y=b.length-1;y>=0;y--)L[x][y]=a[x]===b[y]?L[x+1][y+1]+1:Math.max(L[x+1][y],L[x][y+1]);
-  const hit=new Set();for(let x=0,y=0;x<a.length&&y<b.length;){if(a[x]===b[y]){hit.add(x);x++;y++}else if(L[x+1][y]>=L[x][y+1])x++;else y++}
-  let n=0;key.forEach((k,w)=>{if(!k)return;if(!hit.has(n))shared[w]=false;n++})});
- return words.map((w,x)=>({w,diff:keep[x]&&!shared[x]}))}
+  const pairs=[];for(let x=0,y=0;x<a.length&&y<b.length;){if(a[x]===b[y]){pairs.push([x,y]);x++;y++}else if(L[x+1][y]>=L[x][y+1])x++;else y++}
+  // words left between two shared words are compared with the other verse's words in the same gap
+  let px=-1,py=-1;[...pairs,[a.length,b.length]].forEach(([x,y])=>{const other=b.slice(py+1,y);
+   for(let k=px+1;k<x;k++)level[k]=Math.max(level[k],other.some(w=>near(a[k],w))?1:2);px=x;py=y})});
+ let n=0;return words.map((w,x)=>({w,level:key[x]?level[n++]:0}))}
 
 function card(s){
  const list=lists()[kind],g=list[group],N=NAMES[kind],box=el('div','box');
  box.append(el('small',null,N.one+' رقم '+(group+1)+' من '+list.length));
  if(kind==='m')box.append(el('div','q',D.t[g[0]]));
  box.append(el('h2',null,'ذُكرت '+times(g.length)),el('small',null,summary(g)));
- if(kind==='t'){const n=el('div');n.append(el('small',null,'الكلمات الملوّنة هي مواضع الاختلاف'));box.append(n)}
+ if(kind==='t'){const n=el('div');[['','أسود: متطابقة'],['n','برتقالي: متقاربة'],['d','أزرق: مختلفة']].forEach(([c,t],k)=>{const e=el(c?'mark':'span',c,t);n.append(k?' • ':'',e)});n.style.fontSize='13px';box.append(n)}
  const rows=el('div');rows.style.cssText='max-height:'+(kind==='t'?'46vh':'30vh')+';overflow:auto';
  g.forEach((i,o)=>{const b=btn(null,()=>{pick(kind,group,o,false);if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})},'occ');
   b.setAttribute('aria-current',o===occ);b.append(el('b',null,(o+1)+'. '+where(i)+' • صفحة '+D.a[i][2]));
-  if(kind==='t'){const q=el('span','q');differing(g,i).forEach(({w,diff})=>{q.append(diff?el('mark',null,w):w,' ')});b.append(q)}
+  if(kind==='t'){const q=el('span','q');differing(g,i).forEach(({w,level})=>{q.append(level?el('mark',level===1?'n':'d',w):w,' ')});b.append(q)}
   rows.append(b)});
  box.append(rows);
  const tools=el('div','tools'),back=btn('كل '+N.many,()=>{view=kind;group=null;render(true);$('#list').children[back.dataset.g]?.scrollIntoView({block:'center'})});
