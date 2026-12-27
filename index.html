@@ -49,7 +49,6 @@ body.listing #list{max-height:none;overflow:visible}
 .occ[aria-current=true]{border-color:var(--o);box-shadow:inset -5px 0 var(--o)}
 .occ b{font-size:14px}
 .occ .q{display:block;font-size:22px}
-.top{display:flex;justify-content:space-between;align-items:center}#side>button{width:100%}#list .occ small{display:block;margin-top:6px}
 mark{background:none;font-weight:700}mark.n{color:var(--o)}mark.d{color:var(--blue)}
 h2{font-size:18px}
 .clock{font-size:44px;font-weight:700;color:var(--o);font-variant-numeric:tabular-nums}summary{cursor:pointer;padding:10px 0}[hidden]{display:none!important}
@@ -73,7 +72,7 @@ const $=s=>document.querySelector(s);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const btn=(text,fn,cls)=>{const b=el('button',cls,text);b.onclick=fn;return b};
 // view: p mushaf, s surah index, m/t list pages, g one chosen group beside the mushaf
-let D,view='p',page=1,kind='m',group=null,occ=0,all=null,solo=null,query='',order='pos',band='0',shown=100;
+let D,view='p',page=1,kind='m',group=null,occ=0,all=null,solo=null,query='',order='pos';
 const NAMES={m:{one:'المتطابقة',many:'المتطابقات',unit:'متطابقة'},t:{one:'المتشابهة',many:'المتشابهات',unit:'متشابهة'}};
 const plain=t=>t.normalize('NFD').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/[أإآٱا]/g,'').replace(/ى/g,'ي').replace(/[ؤئء]/g,'').replace(/\s+/g,' ').trim();
 const times=n=>n===2?'مرتين':n<=10?n+' مرات':n+' مرة';
@@ -131,7 +130,7 @@ function card(s){
  const list=lists()[kind],g=list[group],N=NAMES[kind],box=el('div','box');
  box.append(el('small',null,N.one+' رقم '+(group+1)+' من '+list.length));
  if(kind==='m')box.append(el('div','q',D.t[g[0]]));
- box.append(el('h2',null,kind==='t'?'نسبة التشابه '+D.pct[group]+'%':'ذُكرت '+times(g.length)),el('small',null,summary(g)));
+ box.append(el('h2',null,'ذُكرت '+times(g.length)),el('small',null,summary(g)));
  if(kind==='t'){const n=el('div');[['','أسود: متطابقة'],['n','برتقالي: متقاربة'],['d','أزرق: مختلفة']].forEach(([c,t],k)=>{const e=el(c?'mark':'span',c,t);n.append(k?' • ':'',e)});n.style.fontSize='13px';box.append(n)}
  const rows=el('div');rows.style.cssText='max-height:'+(kind==='t'?'46vh':'30vh')+';overflow:auto';
  g.forEach((i,o)=>{const b=btn(null,()=>{pick(kind,group,o,false);if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})},'occ');
@@ -139,32 +138,11 @@ function card(s){
   if(kind==='t'){const q=el('span','q');differing(g,i).forEach(({w,level})=>{q.append(level?el('mark',level===1?'n':'d',w):w,' ')});b.append(q)}
   rows.append(b)});
  box.append(rows);
- const tools=el('div','tools'),back=btn('كل '+N.many,()=>{const g=group;if(kind==='t'){band='0';query='';shown=Math.max(shown,g+1)}view=kind;group=null;render(true);$('#list').children[g]?.scrollIntoView({block:'center'})});
+ const tools=el('div','tools'),back=btn('كل '+N.many,()=>{view=kind;group=null;render(true);$('#list').children[back.dataset.g]?.scrollIntoView({block:'center'})});
+ back.dataset.g=group;
  const before=btn('السابقة',()=>pick(kind,group-1,0,false)),after=btn('التالية',()=>pick(kind,group+1,0,false));
  before.disabled=group===0;after.disabled=group===list.length-1;tools.append(before,back,after);
  s.append(tools,box);
-}
-function coloured(g,i){const q=el('span','q');differing(g,i).forEach(({w,level})=>{q.append(level?el('mark',level===1?'n':'d',w):w,' ')});return q}
-const legend=()=>{const n=el('div');[['','أسود: متطابقة'],['n','برتقالي: متقاربة'],['d','أزرق: مختلفة']].forEach(([c,t],k)=>{const e=el(c?'mark':'span',c,t);n.append(k?' • ':'',e)});n.style.fontSize='13px';return n};
-// pairs of verses, already sorted from the most similar down; drawn a hundred at a time
-function pairsPage(s){
- const list=D.x;
- s.append(el('h2',null,'المتشابهات ('+list.length+')'),el('small',null,'كل آيتين نسبة الكلمات المشتركة بينهما (بالترتيب نفسه) أكثر من 25% من كلمات الآية الأطول. مرتبة من الأعلى تشابهاً، وجُمعت آلياً. المتطابقات تماماً في قسمها.'),legend());
- const row=el('div','tools'),inp=el('input'),sel=el('select');
- inp.placeholder='ابحث في الآية أو اسم السورة';inp.setAttribute('aria-label','بحث');inp.value=query;
- sel.setAttribute('aria-label','النسبة');[['كل النسب','0'],['75% فأكثر','75'],['من 50% إلى 74%','50'],['أقل من 50%','25']].forEach(([t,v])=>sel.add(new Option(t,v)));sel.value=band;
- row.append(inp,sel);const count=el('small'),items=el('div'),more=btn('عرض المزيد',()=>{shown+=100;add()});items.id='list';s.append(row,count,items,more);
- let ids=[];
- const memo=new Map(),key=v=>{let k=memo.get(v);if(k==null)memo.set(v,k=plain(D.t[v])+' | '+plain(sName(v)));return k};
- const add=()=>{ids.slice(items.children.length,shown).forEach(i=>{const g=list[i],b=btn(null,()=>pick('t',i,0),'occ'),top=el('span','top');
-   top.append(el('span','num',i+1),el('span','badge',D.pct[i]+'%'));b.append(top);
-   g.forEach(v=>b.append(el('small',null,where(v)+' • صفحة '+D.a[v][2]),coloured(g,v)));items.append(b)});
-  more.hidden=items.children.length>=ids.length};
- const fill=()=>{const q=plain(query);
-  ids=list.map((_,i)=>i).filter(i=>{const p=D.pct[i];return(band==='0'||(band==='75'?p>=75:band==='50'?p>=50&&p<75:p<50))&&(!q||list[i].some(v=>key(v).includes(q)))});
-  count.textContent=ids.length?ids.length+' من '+list.length:'لا توجد نتيجة. جرّب كلمة أقصر.';items.textContent='';add()};
- inp.oninput=()=>{query=inp.value;shown=100;fill()};sel.onchange=()=>{band=sel.value;shown=100;fill()};
- if(group!=null)shown=Math.max(shown,group+1);fill();
 }
 function listPage(s){
  const k=view,list=lists()[k],N=NAMES[k];
@@ -186,8 +164,7 @@ function listPage(s){
 function side(){
  const s=$('#side');s.textContent='';
  if(view==='g')card(s);
- else if(view==='m')listPage(s);
- else if(view==='t')pairsPage(s);
+ else if(view==='m'||view==='t')listPage(s);
  else if(view==='q')quizPage(s);
  else if(view==='s'){const l=el('div');l.id='list';D.s.forEach((n,k)=>{const b=btn(null,()=>{go(D.a[surahStart[k]][2]);if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})},'item');b.append(el('span',null,(k+1)+'. سورة '+n),el('small',null,'صفحة '+D.a[surahStart[k]][2]));l.append(b)});s.append(l)}
  else{
@@ -222,9 +199,13 @@ async function search(text,say,box){box.textContent='';say.textContent='جارٍ
  say.textContent=r.length?'اختر الآية:':'لم أجد آية قريبة. اكتب جزءاً أطول.';
  r.forEach(([,i])=>{const b=btn(null,()=>openVerse(i),'item'),left=el('span');left.append(el('div','q',D.t[i]),el('small',null,where(i)));b.append(left);box.append(b)})}
 // الأسئلة — القسم الأول «ماذا تعرف؟»: say as many verses as you can that hold a given word, in one minute
-const QUESTIONS=[{word:'الجبال',stem:'جبال'},{word:'الرياح',stem:'رياح'}];
+const WORDS='الجبال الرياح الشمس القمر النجوم البحر السحاب النار الملائكة الصلاة الزكاة الليل النهار الطير الشجرة الميزان موسى إبراهيم نوح يوسف عيسى مريم فرعون هارون سليمان داود لوط آدم إسماعيل الشيطان الصراط'.split(' ');
+// a different word on every visit: none comes back until all have been asked
+function nextWord(){let seen=[];try{seen=JSON.parse(localStorage.getItem('asked'))||[]}catch{}
+ let left=WORDS.filter(w=>!seen.includes(w));if(!left.length){left=WORDS.filter(w=>w!==lastWord);seen=[]}
+ const w=left[Math.random()*left.length|0];lastWord=w;try{localStorage.setItem('asked',JSON.stringify([...seen,w]))}catch{}return w}
 const SECONDS=60,Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
-let Z={n:0,scores:[]},round=null;
+let lastWord='',round=null;
 function stopRound(){if(!round)return;const r=round;round=null;r.over=true;clearInterval(r.tick);if(r.rec){r.rec.onend=r.rec.onresult=r.rec.onerror=r.rec.onstart=null;try{r.rec.abort()}catch{}}}
 // which uncounted verses do the heard words hold? each needs 3 words in a row, one of them the asked word
 function match(r){
@@ -236,27 +217,30 @@ function match(r){
     const len=a+b+1;if(len>=need&&(!best||len>best.len))best={c,len,from:t-a}})})});
   if(!best)return;r.got.add(best.c.i);r.heard.slice(best.from,best.from+best.len).forEach(h=>h.used=true)}
 }
+// two rising notes for a correct verse; the audio has to be opened by a press
+let audio;
+function unlock(){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;audio=audio||new A();if(audio.state!=='running')audio.resume().catch(()=>{})}
+function ding(){if(!audio)return;unlock();[[880,0],[1318.5,.12]].forEach(([f,at])=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+at;
+ o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.35);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.36)})}
 function hear(r,text){const words=norm(text).split(' ').filter(Boolean);if(!words.length)return;
  const before=r.got.size;r.heard.push(...words.map(w=>({w,used:false})));match(r);
- if(r.got.size>before)[...r.got].slice(before).forEach(i=>r.list.prepend(verseRow(i,'✓')))}
+ if(r.got.size>before){ding();[...r.got].slice(before).forEach(i=>r.list.prepend(verseRow(i,'✓')))}}
 function verseRow(i,sign){const b=btn(null,()=>openVerse(i),'occ');b.append(el('b',null,sign+' '+where(i)),el('span','q',D.t[i]));return b}
 function quizPage(s){
  s.append(el('h2',null,'الأسئلة • ماذا تعرف؟'));
- if(Z.n>=QUESTIONS.length){const box=el('div','box');box.append(el('h2',null,'انتهت التجربة'));
-  Z.scores.forEach((x,k)=>box.append(el('div',null,'لفظ «'+QUESTIONS[k].word+'»: ذكرت '+x.got+' من '+x.of)));
-  s.append(box,btn('أعد المحاولة',()=>{Z={n:0,scores:[]};side()}));return}
- const q=QUESTIONS[Z.n],box=el('div','box'),time=el('div','clock','1:00'),score=el('h2',null,'');
- box.append(el('small',null,'السؤال '+(Z.n+1)+' من '+QUESTIONS.length),el('h2',null,'كم آية تقدر تذكرها ورد فيها لفظ «'+q.word+'» في دقيقة؟'),
+ const word=nextWord(),stem=word==='داود'?'داوود':norm(word).replace(/^ال/,''),box=el('div','box'),time=el('div','clock','1:00'),score=el('h2',null,'');
+ box.append(el('h2',null,'كم آية تقدر تذكرها ورد فيها لفظ «'+word+'» في دقيقة؟'),
   el('small',null,'اقرأ من كل آية ثلاث كلمات متتالية على الأقل (أو الآية كاملة إن كانت أقصر)، فيها الكلمة المطلوبة.'),time,score);
  const start=btn(Rec?'🎤 شغّل المايك وابدأ':'ابدأ',()=>begin()),done=btn('انتهيت',()=>finish()),say=el('p'),list=el('div');
  say.setAttribute('role','status');done.hidden=true;
  const form=el('form'),inp=el('input');form.id='find';inp.id='say';inp.placeholder='أو اكتب الآية هنا';inp.setAttribute('aria-label','اكتب الآية');form.hidden=true;
- form.append(inp,el('button',null,'أضف'));form.onsubmit=e=>{e.preventDefault();if(round){hear(round,inp.value);update();inp.value=''}};
+ form.append(inp,el('button',null,'أضف'));form.onsubmit=e=>{e.preventDefault();if(round){unlock();hear(round,inp.value);update();inp.value=''}};
  const mic=btn('🎤 تابع الاستماع',()=>listen(round));mic.hidden=true;
- s.append(box,start,mic,done,form,say,list);
+ const other=btn('سؤال آخر',()=>{stopRound();side()});
+ s.append(box,start,mic,done,form,say,other,list);
  const update=()=>{score.textContent='ذكرت: '+round.got.size};
- async function begin(){start.disabled=true;say.textContent='جارٍ التجهيز…';
-  const r=round={heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+q.stem+'ا?$'),over:false,endAt:0,last:''};
+ async function begin(){unlock();start.disabled=true;say.textContent='جارٍ التجهيز…';
+  const r=round={heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0,last:''};
   let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';start.disabled=false;round=null;return}
   if(r!==round)return;
   r.cand=index.map((v,i)=>({i,w:v.n.split(' ')})).filter(c=>c.w.some(w=>r.re.test(w)));
@@ -277,24 +261,23 @@ function quizPage(s){
   rec.onend=()=>{if(r!==round||r.over||r.blocked)return;if(Date.now()-quick<800){mic.hidden=false;say.textContent='توقف المايك. اضغط «تابع الاستماع».';return}setTimeout(()=>{if(r===round)listen(r)},250)};
   try{rec.start()}catch{mic.hidden=false}}
  function finish(){const r=round;if(!r)return;stopRound();
-  Z.scores[Z.n]={got:r.got.size,of:r.cand.length};
   done.hidden=mic.hidden=form.hidden=true;say.textContent='';
   box.append(el('h2',null,'انتهت المحاولة'),el('div',null,'ذكرت '+r.got.size+' من '+r.cand.length+' آية ورد فيها اللفظ.'));
   const rest=el('details'),sum=el('summary',null,'الآيات التي لم تذكرها ('+(r.cand.length-r.got.size)+')');rest.append(sum,...r.cand.filter(c=>!r.got.has(c.i)).map(c=>verseRow(c.i,'•')));
-  s.append(btn(Z.n+1<QUESTIONS.length?'السؤال التالي':'النتيجة',()=>{Z.n++;side()}),rest)}
+  s.append(rest)}
 }
 function route(){const p=location.hash.slice(1).split('-'),[v,a,b]=p;all=solo=group=null;
  if((v==='m'||v==='t')&&a){const g=+a-1;if(lists()[v][g]){pick(v,g,lists()[v][g][+b-1]!=null?+b-1:0,false);return}}
  if(v==='m'||v==='t'||v==='s'||v==='q')view=v;
  else{view='p';if(v==='all'&&NAMES[a]){all=a;page=+b||1}else page=+a||1;page=Math.min(604,Math.max(1,page))}
  render(false)}
-document.querySelectorAll('nav button').forEach(x=>x.onclick=()=>{view=x.dataset.v;group=all=solo=null;query='';band='0';shown=100;render(true);scrollTo({top:0})});
+document.querySelectorAll('nav button').forEach(x=>x.onclick=()=>{view=x.dataset.v;group=all=solo=null;query='';render(true);scrollTo({top:0})});
 $('#prev').onclick=()=>go(page-1);$('#next').onclick=()=>go(page+1);$('#jump').onchange=e=>go(+e.target.value);
 addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||view==='m'||view==='t'||view==='q')return;if(e.key==='ArrowLeft')go(page+1);if(e.key==='ArrowRight')go(page-1)});
 let x0,y0;$('#page').addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
 $('#page').addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))go(page+(dx>0?1:-1))});
 const get=u=>fetch(u).then(r=>{if(!r.ok)throw 0;return r.json()});
-Promise.all([get('data.json'),get('similar.json')]).then(([d,x])=>{D=d;D.x=x.map(p=>[p[0],p[1]]);D.pct=x.map(p=>p[2]);D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('popstate',route)})
+Promise.all([get('data.json'),get('similar.json')]).then(([d,x])=>{D=d;D.x=x;D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('popstate',route)})
  .catch(()=>{$('#side').textContent='تعذّر تحميل البيانات. تأكد من رفع similar.json ثم أعد تحميل الصفحة.'});
 </script>
 </body>
