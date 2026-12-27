@@ -49,9 +49,9 @@ body.listing #list{max-height:none;overflow:visible}
 .occ[aria-current=true]{border-color:var(--o);box-shadow:inset -5px 0 var(--o)}
 .occ b{font-size:14px}
 .occ .q{display:block;font-size:22px}
+.top{display:flex;justify-content:space-between;align-items:center}#side>button{width:100%}#list .occ small{display:block;margin-top:8px}
 mark{background:none;font-weight:700}mark.n{color:var(--o)}mark.d{color:var(--blue)}
 h2{font-size:18px}
-progress{width:100%;accent-color:var(--o)}
 .clock{font-size:44px;font-weight:700;color:var(--o);font-variant-numeric:tabular-nums}summary{cursor:pointer;padding:10px 0}[hidden]{display:none!important}
 </style>
 </head>
@@ -73,7 +73,7 @@ const $=s=>document.querySelector(s);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const btn=(text,fn,cls)=>{const b=el('button',cls,text);b.onclick=fn;return b};
 // view: p mushaf, s surah index, m/t list pages, g one chosen group beside the mushaf
-let D,view='p',page=1,kind='m',group=null,occ=0,all=null,solo=null,query='',order='pos';
+let D,view='p',page=1,kind='m',group=null,occ=0,all=null,solo=null,query='',order='pos',band='0',shown=100;
 const NAMES={m:{one:'المتطابقة',many:'المتطابقات',unit:'متطابقة'},t:{one:'المتشابهة',many:'المتشابهات',unit:'متشابهة'}};
 const plain=t=>t.normalize('NFD').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/[أإآٱا]/g,'').replace(/ى/g,'ي').replace(/[ؤئء]/g,'').replace(/\s+/g,' ').trim();
 const times=n=>n===2?'مرتين':n<=10?n+' مرات':n+' مرة';
@@ -131,20 +131,44 @@ function card(s){
  const list=lists()[kind],g=list[group],N=NAMES[kind],box=el('div','box');
  box.append(el('small',null,N.one+' رقم '+(group+1)+' من '+list.length));
  if(kind==='m')box.append(el('div','q',D.t[g[0]]));
- box.append(el('h2',null,'ذُكرت '+times(g.length)),el('small',null,summary(g)));
+ box.append(el('h2',null,kind==='t'?'أعلى تشابه '+D.pct[group][0]+'%':'ذُكرت '+times(g.length)),el('small',null,summary(g)));
  if(kind==='t'){const n=el('div');[['','أسود: متطابقة'],['n','برتقالي: متقاربة'],['d','أزرق: مختلفة']].forEach(([c,t],k)=>{const e=el(c?'mark':'span',c,t);n.append(k?' • ':'',e)});n.style.fontSize='13px';box.append(n)}
  const rows=el('div');rows.style.cssText='max-height:'+(kind==='t'?'46vh':'30vh')+';overflow:auto';
  g.forEach((i,o)=>{const b=btn(null,()=>{pick(kind,group,o,false);if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})},'occ');
-  b.setAttribute('aria-current',o===occ);b.append(el('b',null,(o+1)+'. '+where(i)+' • صفحة '+D.a[i][2]));
-  if(kind==='t'){const q=el('span','q');differing(g,i).forEach(({w,level})=>{q.append(level?el('mark',level===1?'n':'d',w):w,' ')});b.append(q)}
+  b.setAttribute('aria-current',o===occ);b.append(el('b',null,(kind==='t'?(o?D.pct[group][o-1]+'% • ':'الأساسية • '):(o+1)+'. ')+where(i)+' • صفحة '+D.a[i][2]));
+  if(kind==='t')b.append(coloured(o?g[0]:g[1],i));
   rows.append(b)});
  box.append(rows);
- const tools=el('div','tools'),back=btn('كل '+N.many,()=>{view=kind;group=null;render(true);$('#list').children[back.dataset.g]?.scrollIntoView({block:'center'})});
+ const tools=el('div','tools'),back=btn('كل '+N.many,()=>{if(kind==='t'){band='0';query='';shown=Math.max(shown,+back.dataset.g+1)}view=kind;group=null;render(true);$('#list').children[back.dataset.g]?.scrollIntoView({block:'center'})});
  back.dataset.g=group;
  const before=btn('السابقة',()=>pick(kind,group-1,0,false)),after=btn('التالية',()=>pick(kind,group+1,0,false));
  before.disabled=group===0;after.disabled=group===list.length-1;tools.append(before,back,after);
  s.append(tools,box);
 }
+// the verse, coloured by how it differs from the other one
+function coloured(other,i){const q=el('span','q');differing([other,i],i).forEach(({w,level})=>{q.append(level?el('mark',level===1?'n':'d',w):w,' ')});return q}
+function pairsPage(s){
+ const list=D.x;
+ s.append(el('h2',null,'المتشابهات ('+list.length+')'),el('small',null,'آيات تشترك في نصف كلمات أطولها فأكثر. كل بطاقة تبدأ بأعلى تشابه، وتحته الباقي من الأعلى إلى الأقل. جُمعت آلياً.'));
+ const key=el('small');[['','أسود: متطابقة'],['n','برتقالي: متقاربة'],['d','أزرق: مختلفة']].forEach(([c,t],k)=>{key.append(k?' • ':'',el(c?'mark':'span',c,t))});
+ const row=el('div','row'),inp=el('input'),sel=el('select');
+ inp.placeholder='ابحث في الآية أو اسم السورة';inp.setAttribute('aria-label','بحث');inp.value=query;
+ sel.setAttribute('aria-label','النسبة');[['50% فأكثر','0'],['75% فأكثر','75'],['من 50% إلى 74%','50']].forEach(([t,v])=>sel.add(new Option(t,v)));sel.value=band;
+ row.append(inp,sel);const count=el('small'),items=el('div'),more=btn('عرض المزيد',()=>{shown+=100;add()});items.id='list';s.append(key,row,count,items,more);
+ let ids=[];
+ const memo=new Map(),text=v=>{let k=memo.get(v);if(k==null)memo.set(v,k=plain(D.t[v])+' | '+plain(sName(v)));return k};
+ const add=()=>{ids.slice(items.children.length,shown).forEach(i=>{const g=list[i],b=btn(null,()=>pick('t',i,0),'occ'),top=el('span','top');
+   top.append(el('span','num',i+1),el('span','badge',D.pct[i][0]+'%'));b.append(top);
+   g.forEach((v,o)=>b.append(el('small',null,(o>1?D.pct[i][o-1]+'% • ':'')+where(v)+' • صفحة '+D.a[v][2]),coloured(o?g[0]:g[1],v)));items.append(b)});
+  more.hidden=items.children.length>=ids.length};
+ const fill=()=>{const q=plain(query);
+  ids=list.map((_,i)=>i).filter(i=>{const p=D.pct[i][0];return(band==='0'||(band==='75'?p>=75:p<75))&&(!q||list[i].some(v=>text(v).includes(q)||inPlain(v,query)))});
+  count.textContent=ids.length?ids.length+' من '+list.length:'لا توجد نتيجة. جرّب كلمة أقصر.';items.textContent='';add()};
+ load().then(x=>{simple=x;if(query&&inp.isConnected)fill()}).catch(()=>{});
+ inp.oninput=()=>{query=inp.value;shown=100;fill()};sel.onchange=()=>{band=sel.value;shown=100;fill()};fill();
+}
+let simple;
+const inPlain=(v,q)=>!!simple&&simple[v].n.includes(norm(q));
 function listPage(s){
  const k=view,list=lists()[k],N=NAMES[k];
  s.append(el('h2',null,N.many+' ('+list.length+')'),el('small',null,k==='m'?'آيات تكررت بنصها. اختر واحدة لتراها في المصحف.':'آيات متقاربة اللفظ بينها اختلاف يسير (تشترك في ثلاثة أرباع كلماتها فأكثر، ولا تقل عن أربع كلمات). جُمعت آلياً من نص المصحف.'));
@@ -154,18 +178,20 @@ function listPage(s){
  sel.setAttribute('aria-label','الترتيب');sel.add(new Option('ترتيب المصحف','pos'));sel.add(new Option('الأكثر تكراراً','n'));sel.value=order;
  row.append(inp,sel);const count=el('small'),items=el('div');items.id='list';s.append(row,count,items);
  const fill=()=>{items.textContent='';const q=plain(query);
-  const ids=list.map((_,i)=>i).filter(i=>!q||list[i].some(v=>plain(D.t[v]).includes(q)||plain(sName(v)).includes(q)));
+  const ids=list.map((_,i)=>i).filter(i=>!q||list[i].some(v=>plain(D.t[v]).includes(q)||plain(sName(v)).includes(q)||inPlain(v,query)));
   if(order==='n')ids.sort((a,b)=>list[b].length-list[a].length);
   count.textContent=ids.length?ids.length+' من '+list.length+' '+N.unit:'لا توجد نتيجة. جرّب كلمة أقصر.';
   ids.forEach(i=>{const g=list[i],b=btn(null,()=>pick(k,i,0),'item'),left=el('span');left.style.flex='1';
    left.append(el('div','q',D.t[g[0]]),el('small',null,summary(g)));
    b.append(el('span','num',i+1),left,el('span','badge',g.length+'×'));items.append(b)})};
+ load().then(x=>{simple=x;if(query&&inp.isConnected)fill()}).catch(()=>{});
  inp.oninput=()=>{query=inp.value;fill()};sel.onchange=()=>{order=sel.value;fill()};fill();
 }
 function side(){
  const s=$('#side');s.textContent='';
  if(view==='g')card(s);
- else if(view==='m'||view==='t')listPage(s);
+ else if(view==='m')listPage(s);
+ else if(view==='t')pairsPage(s);
  else if(view==='q')quizPage(s);
  else if(view==='s'){const l=el('div');l.id='list';D.s.forEach((n,k)=>{const b=btn(null,()=>{go(D.a[surahStart[k]][2]);if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})},'item');b.append(el('span',null,(k+1)+'. سورة '+n),el('small',null,'صفحة '+D.a[surahStart[k]][2]));l.append(b)});s.append(l)}
  else{
@@ -215,43 +241,8 @@ function nextWord(){let seen=[];try{seen=JSON.parse(localStorage.getItem('asked'
  let left=WORDS.filter(w=>!seen.includes(w));if(!left.length){left=WORDS.filter(w=>w!==lastWord);seen=[]}
  const w=left[Math.random()*left.length|0];lastWord=w;try{localStorage.setItem('asked',JSON.stringify([...seen,w]))}catch{}return w}
 const SECONDS=60;
-// the Quran speech model runs in a worker on the device; it is fetched once, on request
-const WORKER=`import {pipeline,env} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
-env.allowLocalModels=false;let asr;
-// one reading at a time: the model cannot run two at once
-let line=Promise.resolve();onmessage=({data})=>{line=line.then(()=>work(data))};
-async function work(data){try{
- if(data.load){asr=await pipeline('automatic-speech-recognition','iqbalaesthetic/Basira',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&/decoder/.test(p.file))postMessage({progress:p.progress})}});postMessage({ready:true});return}
- const r=await asr(data.audio);postMessage({id:data.id,text:r.text})
-}catch(e){postMessage({id:data.id,error:String(e&&e.message||e)})}}`;
-const model={w:null,ready:false,loading:null,waiting:new Map(),id:0,progress:null,
- drop(err){this.w&&this.w.terminate();this.w=null;this.ready=false;this.loading=null;this.waiting.forEach(f=>f.no(err));this.waiting.clear()},
- load(){return this.loading||(this.loading=new Promise((yes,no)=>{const w=this.w=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})),{type:'module'});
-   const fail=m=>{const e=new Error(m||'تعذّر تحميل مكتبة التعرف');this.drop(e);no(e)};
-   w.onerror=e=>fail(e.message);
-   w.onmessage=({data:m})=>{if(m.progress!=null){this.progress&&this.progress(m.progress);return}
-    if(m.ready){this.ready=true;yes();return}
-    const f=this.waiting.get(m.id);if(f){this.waiting.delete(m.id);m.error?f.no(new Error(m.error)):f.yes(m.text)}else if(m.error)fail(m.error)};
-   w.postMessage({load:true})}))},
- read(audio){return new Promise((yes,no)=>{if(!this.ready)return no(new Error('النموذج غير محمّل'));const id=++this.id;this.waiting.set(id,{yes,no});this.w.postMessage({id,audio},[audio.buffer])})}};
-// one channel at 16 kHz, from the recorded blocks
-function to16k(parts,rate){const n=parts.reduce((a,p)=>a+p.length,0),all=new Float32Array(n);let at=0;parts.forEach(p=>{all.set(p,at);at+=p.length});
- const step=rate/16000,out=new Float32Array(Math.floor(n/step));
- for(let i=0;i<out.length;i++){const a=Math.floor(i*step),b=Math.max(a+1,Math.floor((i+1)*step));let t=0;for(let k=a;k<b&&k<n;k++)t+=all[k];out[i]=t/(b-a)}return out}
-// keeps the microphone open and hands over one reading at each pause (or when asked to)
-async function openMic(onPart){const stream=await navigator.mediaDevices.getUserMedia({audio:true});
- const src=audio.createMediaStreamSource(stream),node=audio.createScriptProcessor(4096,1,1),mute=audio.createGain();mute.gain.value=0;
- let parts=[],len=0,voiced=0,quiet=0,floor=.01;const rate=audio.sampleRate;
- const cut=asked=>{if(len>rate*.5&&(asked||voiced>.6))onPart(to16k(parts,rate));parts=[];len=voiced=quiet=0};
- node.onaudioprocess=e=>{const x=e.inputBuffer.getChannelData(0).slice(),sec=x.length/rate;let q=0;for(const v of x)q+=v*v;const loud=Math.sqrt(q/x.length);
-  floor=loud<floor?loud:floor*.998+loud*.002;parts.push(x);len+=x.length;
-  if(loud>Math.min(.05,Math.max(.012,floor*3))){voiced+=sec;quiet=0}else quiet+=sec;
-  if(voiced<=.2)while(len>rate*8)len-=parts.shift().length;
-  if(voiced>.6&&quiet>1.1||len>rate*25)cut(false);else if(voiced<=.6&&quiet>2)voiced=0};
- src.connect(node);node.connect(mute);mute.connect(audio.destination);
- return{cut,close(){node.onaudioprocess=null;src.disconnect();node.disconnect();mute.disconnect();stream.getTracks().forEach(t=>t.stop())}}}
 let lastWord='',round=null;
-function stopRound(){if(!round)return;const r=round;round=null;r.over=true;clearInterval(r.tick);if(r.mic){r.mic.close();r.mic=null}}
+function stopRound(){if(!round)return;const r=round;round=null;r.over=true;clearInterval(r.tick)}
 // which uncounted verses do the heard words hold? each needs 3 words in a row, one of them the asked word
 function match(r){
  for(;;){let best=null;
@@ -281,40 +272,23 @@ function quizPage(s){
  s.append(el('h2',null,'الأسئلة • ماذا تعرف؟'));
  const word=nextWord(),stem=word==='داود'?'داوود':norm(word).replace(/^ال/,''),box=el('div','box'),time=el('div','clock','1:00'),score=el('h2',null,'');
  box.append(el('h2',null,'كم آية تقدر تذكرها ورد فيها لفظ «'+word+'» في دقيقة؟'),
-  el('small',null,'اقرأ من كل آية ثلاث كلمات متتالية على الأقل (أو الآية كاملة إن كانت أقصر)، فيها الكلمة المطلوبة.'),time,score);
- const get=btn('⬇️ حمّل المايك القرآني (نحو 100 ميجابايت)',()=>fetchModel()),bar=el('progress'),start=btn('🎤 شغّل المايك وابدأ',()=>begin(true)),typed=btn('أو العب بالكتابة',()=>begin(false));
- const cut=btn('✓ انتهت الآية',()=>round&&round.mic&&round.mic.cut(true)),done=btn('انتهيت',()=>stopReading()),say=el('p'),list=el('div');
- bar.max=100;bar.value=0;bar.hidden=true;say.setAttribute('role','status');done.hidden=cut.hidden=true;get.hidden=model.ready;start.hidden=!model.ready;
- const form=el('form'),inp=el('input');form.id='find';inp.id='say';inp.placeholder='أو اكتب الآية هنا';inp.setAttribute('aria-label','اكتب الآية');form.hidden=true;
+  el('small',null,'اكتب من كل آية ثلاث كلمات متتالية على الأقل (أو الآية كاملة إن كانت أقصر)، فيها الكلمة المطلوبة.'),time,score);
+ const start=btn('ابدأ',()=>begin()),done=btn('انتهيت',()=>finish()),say=el('p'),list=el('div');
+ say.setAttribute('role','status');done.hidden=true;
+ const form=el('form'),inp=el('input');form.id='find';inp.id='say';inp.placeholder='اكتب الآية هنا';inp.setAttribute('aria-label','اكتب الآية');form.hidden=true;
  form.append(inp,el('button',null,'أضف'));form.onsubmit=e=>{e.preventDefault();if(round){unlock();say.textContent=hear(round,inp.value)||'';update();inp.value=''}};
  const other=btn('سؤال آخر',()=>{stopRound();side()});
- s.append(box,get,bar,start,cut,done,typed,form,say,other,list);
+ s.append(box,start,form,say,done,other,list);
  const update=()=>{score.textContent='ذكرت: '+round.got.size};
- async function fetchModel(){get.disabled=true;bar.hidden=false;say.textContent='جارٍ التنزيل… أول مرة فقط.';model.progress=p=>bar.value=p;
-  try{await model.load();get.hidden=bar.hidden=true;start.hidden=false;say.textContent='المايك جاهز.'}
-  catch(e){get.disabled=false;bar.hidden=true;say.textContent='تعذّر التحميل: '+e.message}}
- async function begin(voice){unlock();start.disabled=typed.disabled=true;say.textContent='جارٍ التجهيز…';
-  const r=round={word,heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0,pending:0,mic:null};
-  let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';start.disabled=typed.disabled=false;round=null;return}
+ async function begin(){unlock();start.disabled=true;say.textContent='جارٍ التجهيز…';
+  const r=round={word,heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0};
+  let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';start.disabled=false;round=null;return}
   if(r!==round)return;
   r.index=index;r.cand=index.map((v,i)=>({i,w:v.n.split(' ')})).filter(c=>c.w.some(w=>r.re.test(w)));
-  let note='اكتب الآيات آية آية.';
-  if(voice)try{const m=await openMic(part=>send(r,part));if(r!==round){m.close();return}r.mic=m;note='أستمع إليك… اسكت لحظة بعد كل آية، أو اضغط «انتهت الآية».'}
-   catch{note='لم يُسمح بالمايك. اكتب الآيات بدلاً من ذلك.'}
-  if(r!==round)return;
-  update();say.textContent=note;get.hidden=bar.hidden=start.hidden=typed.hidden=true;form.hidden=done.hidden=false;cut.hidden=!r.mic;clock(r)}
- async function send(r,part){r.pending++;say.textContent='أتعرّف على قراءتك… تابع القراءة.';
-  try{const text=await model.read(part);if(r!==round)return;const note=hear(r,text)||'';update();say.textContent='سمعت: '+text+(note&&' — '+note)}
-  catch(e){if(r!==round)return;say.textContent='تعذّر التعرف: '+e.message}
-  if(!--r.pending&&r.closing)finish()}
- // the minute starts once the microphone is open, so the permission question is not counted
+  update();say.textContent='اكتب الآيات آية آية، واضغط «أضف».';start.hidden=true;form.hidden=done.hidden=false;inp.focus();clock(r)}
  function clock(r){r.endAt=Date.now()+SECONDS*1000;
-  r.tick=setInterval(()=>{const left=Math.max(0,Math.ceil((r.endAt-Date.now())/1000));time.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)stopReading()},250)}
- // no more listening; what was already read is still checked before the score is shown
- function stopReading(){const r=round;if(!r||r.closing)return;clearInterval(r.tick);done.hidden=cut.hidden=form.hidden=true;
-  if(r.mic){r.mic.cut(false);r.mic.close();r.mic=null}r.closing=true;
-  if(r.pending)say.textContent='أراجع آخر قراءة…';else finish()}
- function finish(){const r=round;if(!r)return;stopRound();say.textContent='';
+  r.tick=setInterval(()=>{const left=Math.max(0,Math.ceil((r.endAt-Date.now())/1000));time.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)finish()},250)}
+ function finish(){const r=round;if(!r)return;stopRound();done.hidden=form.hidden=true;say.textContent='';
   box.append(el('h2',null,'انتهت المحاولة'),el('div',null,'ذكرت '+r.got.size+' من '+r.cand.length+' آية ورد فيها اللفظ.'));
   const rest=el('details'),sum=el('summary',null,'الآيات التي لم تذكرها ('+(r.cand.length-r.got.size)+')');rest.append(sum,...r.cand.filter(c=>!r.got.has(c.i)).map(c=>verseRow(c.i,'•')));
   s.append(rest)}
@@ -330,8 +304,10 @@ addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||view===
 let x0,y0;$('#page').addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
 $('#page').addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))go(page+(dx>0?1:-1))});
 const get=u=>fetch(u).then(r=>{if(!r.ok)throw 0;return r.json()});
-Promise.all([get('data.json'),get('similar.json')]).then(([d,x])=>{D=d;D.x=x;D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('popstate',route)})
- .catch(()=>{$('#side').textContent='تعذّر تحميل البيانات. تأكد من رفع similar.json ثم أعد تحميل الصفحة.'});
+// متشابهات: [verse, match, percent, match, percent …], the closest match first
+const SIMILAR=[[2656,3498,95],[1943,2489,94],[3445,4109,94],[3239,3461,93],[2755,3226,92],[998,1491,91],[1014,1020,91],[3238,3460,91],[4105,4505,91,1934,73],[1617,3265,90],[55,1094,89,1755,62],[343,4388,89,2285,88],[474,2604,89],[2211,2214,89,2206,75],[2955,4420,89,2959,67,3792,56,4035,56,5708,50],[4129,4208,89,1929,67],[4225,5908,89,6103,78,2345,67,3476,67,2246,60,1735,56,6136,56,677,50,2169,50,3609,50],[1063,2966,88],[1812,4331,88,3734,59],[2290,2305,88,2300,60,2303,55],[2754,3803,88,3840,75,5025,67,4632,50],[153,352,86],[809,1380,86,3407,53],[1031,3376,86],[1033,3367,86],[1036,3215,86],[1064,2967,86],[1411,3530,86],[1494,2009,86],[2498,4451,86],[3037,3055,86,3073,86,3092,86,3108,72,3911,58],[540,608,85],[1172,5129,85],[1067,2973,84],[1401,1485,84,29,50],[1597,4327,84],[1836,4047,84],[2496,5301,84,5299,67],[2703,2714,84],[3001,3872,84,3006,50],[4058,4134,84],[5003,5706,84,2454,50,2466,50,5695,50,5960,50],[113,1350,83,3361,53,4302,53],[905,5277,82,4813,50],[1034,3213,82],[1820,4636,82],[142,376,81],[179,2015,80],[817,2709,80,4448,56],[1364,1596,80,3470,80,1802,67,2933,60],[1426,3211,80,4235,80,4393,60],[1511,4097,80],[1813,3131,80],[1846,4751,80,4899,80,5662,80,3078,60,4464,60],[2371,2390,80],[2681,5408,80],[2757,2759,80,2761,60],[2939,3070,80,3089,80,1878,50],[2957,3913,80],[3814,3837,80,5300,60],[3944,4449,80,5065,60],[4056,5322,80,4787,60,1699,50],[5356,6010,80],[5635,5845,80,5325,60,5521,60,5855,60,5866,60,5932,60,6034,60,6126,60,6159,60,6166,60,6183,60,5846,50],[54,129,79],[1267,4610,79],[101,5183,78],[302,408,78,5120,63],[1018,1522,78,2695,65,2704,57],[2475,3528,78],[2800,2810,78],[3047,3098,78],[760,5210,77],[2111,4268,77],[3322,3323,77],[1,3969,75,3123,50,5058,50],[68,737,75,283,50],[968,1838,75],[1065,2968,75,1442,50],[1068,2412,75],[2356,5726,75,5925,50,5967,50],[2574,2724,75],[2751,5264,75],[3036,3091,75,3054,50,3072,50,4878,50],[3594,4605,75],[3812,3879,75,3941,50,5431,50],[3821,5639,75,3867,50],[3827,3956,75,1841,50],[3835,4021,75],[3865,3906,75],[3868,3909,75],[3897,3867,75],[3910,3920,75,3926,75,3707,50],[3961,3965,75],[4654,5282,75],[5126,5177,75,5075,73,4275,64,401,55,624,55,3606,53,618,50,2353,50,2658,50],[5383,6161,75],[5562,5580,75,4825,50,5730,50,5755,50,6113,50],[5569,5992,75,5567,50,6069,50],[5584,5585,75],[5646,5677,75,6030,50],[5750,5752,75],[5961,6051,75,2673,50],[6094,6095,75],[6170,6171,75],[6225,6230,75],[33,1731,74],[41,972,74],[1035,3214,74],[45,989,73,5208,73,88,60,678,60],[65,1115,73],[418,1169,73],[788,5076,73,481,64,5917,55],[1153,4253,73],[2286,4389,73],[1078,2981,72,1859,50],[3808,5864,72,4688,58],[5998,6188,72],[176,772,71,3489,69],[1289,1319,71],[40,2463,70,2089,62,964,50],[799,3227,70,3450,50],[1181,1214,70],[1443,2974,70],[2644,3609,70,677,50,1735,50,3476,50],[3733,3757,70],[4454,4780,70],[818,4543,69],[3,5843,67,4686,50,5034,50],[5,3905,67],[57,98,67],[961,2774,67],[967,1837,67,3931,50],[995,88,67,1495,60],[1012,2695,67,1556,52],[1050,1051,67],[1066,2972,67],[1073,2977,67],[1353,3602,67,3573,56,159,55,4551,50],[1853,4699,67],[1874,1884,67],[1885,3138,67,4107,55],[1955,3405,67],[1958,4341,67],[2557,2568,67],[2750,5263,67,3511,50],[2797,2799,67],[2989,4439,67],[2995,2997,67,3103,67,5638,67],[3508,5216,67,1715,50,2764,50],[3802,5518,67,3046,50,3068,50,5519,50],[3830,3078,67,5534,67,5409,50],[3831,4993,67],[3952,3953,67],[3962,3966,67],[3971,5927,67,5905,50],[3994,4009,67],[4303,4924,67],[4509,5075,67,3426,50,3434,50],[4679,5628,67],[4681,5909,67,5941,67],[4720,4835,67,4378,50],[4745,5636,67],[4860,4896,67,4862,58],[4861,4863,67,4884,50],[4868,3072,67,6053,67,4878,50,5326,50],[4905,5559,67],[4950,4966,67],[4956,4974,67],[4979,5337,67],[4992,5018,67],[5036,5041,67],[5068,5070,67,5066,50,5069,50],[5389,5768,67],[5475,5495,67,6207,50],[5517,5733,67],[5528,5817,67],[5548,5768,67],[5572,5795,67,5968,67,5974,67],[5582,6073,67,6118,50],[5630,5810,67],[5631,5802,67],[5652,5973,67],[5675,5676,67,5526,50],[5805,5831,67],[5814,5899,67,5053,50,5360,50],[5816,5996,67,6046,67,6058,67,6080,67],[5829,5884,67],[5854,5865,67],[5901,6044,67],[6026,6101,67],[6042,6186,67],[6045,6059,67],[6144,6145,67],[2418,2980,66],[174,214,65,930,59],[303,1211,65],[753,2423,65,1323,58,505,50],[2077,2126,65],[2117,2193,65,4084,58],[3168,3282,65],[3311,4307,65],[12,3714,64],[456,5178,64],[962,2775,64],[1405,1406,64],[1904,3781,64],[1961,3704,64],[2010,2019,64],[2788,3184,64],[3553,5155,64],[4263,4487,64],[9,1162,63],[58,62,63],[199,1198,63],[294,2355,63,3184,63,5211,56],[1032,1046,63],[1112,1134,63],[1456,4489,63],[1568,2717,63],[1805,3139,63],[1827,2684,63],[2330,3778,63],[2832,5079,63,4589,50],[3232,3320,63],[3577,4590,63],[3846,4448,63,3069,50],[4407,4779,63],[314,348,62],[422,492,62,1204,54,703,50],[549,614,62,1772,55,3397,50],[2597,2602,62],[64,1114,60],[366,5180,60],[812,1493,60,1987,50],[1187,5213,60],[1275,5173,60],[1396,4138,60,1459,50],[1430,3244,60,1912,54],[1483,677,60,3609,60,3666,54,5252,50,5908,50],[1557,3114,60],[1751,4324,60,1949,50,2353,50,2658,50,4275,50],[1818,3794,60],[1842,3765,60],[1876,1878,60,2702,58,4475,50,5737,50],[1881,3107,60],[1940,3786,60],[2366,2396,60,2383,50],[2457,2670,60],[2552,3885,60],[2589,2910,60,5322,60],[2674,4685,60,4746,60,5397,60,6201,60],[2698,3048,60,3369,50],[2988,4438,60,3078,50],[3021,4660,60],[3084,5756,60],[3420,3422,60],[3682,3046,60],[3703,4153,60,3417,50],[3847,3893,60,5073,60],[3863,3902,60],[3901,3907,60],[4422,4746,60],[4453,5688,60],[4553,4572,60],[4669,4783,60],[4756,4999,60],[4828,5589,60,6060,60],[4914,6107,60],[4987,5005,60,5019,60],[5037,5042,60,5050,50],[5547,6009,60],[5813,5833,60],[6227,6229,60],[123,4200,59],[180,369,59],[387,2023,59,141,54,949,50],[400,4478,59,258,55],[787,6137,59,1306,50,1323,50],[793,2937,59],[965,4045,59],[1179,4577,59,394,54,1186,50],[1829,4040,59,1834,50],[2608,5919,59,2617,55,4556,55,1772,53],[4089,3407,59],[5119,5189,59],[5199,3606,59,5177,53],[42,977,58],[46,53,58],[374,2679,58],[1167,1445,58],[1504,4531,58],[1811,4330,58],[1819,3797,58],[2027,3228,58],[2494,4371,58],[2688,4088,58],[2729,5401,58],[2808,4619,58],[3023,4205,58,3006,50],[3066,4164,58,803,56],[3151,4419,58,5921,50],[3401,4283,58],[3806,5724,58],[3860,4349,58,1037,50],[3892,3867,58],[3978,4771,58],[5531,5827,58],[6041,678,58],[251,5085,57],[890,4119,57],[1500,1535,57],[3475,4480,57],[4093,4165,57],[11,163,56],[44,2470,56],[100,5182,56],[948,3335,56],[1062,2965,56],[1366,3506,56],[1476,4119,56,5241,56],[1497,4724,56],[1579,1580,56],[2133,2910,56],[2636,3981,56,4641,56],[2643,5266,56],[2645,3643,56,3610,55,678,50],[3161,4224,56],[3170,3283,56],[3347,3483,56],[3413,4290,56],[4242,4527,56],[5341,5890,56],[5493,5710,56],[6178,5908,56,6103,56],[22,181,55],[260,1780,55],[349,3453,55],[659,4545,55],[792,2936,55],[1059,2962,55],[1070,2976,55],[1088,4374,55],[1388,2836,55],[1843,2093,55],[2477,4668,55],[2484,2936,55],[2913,3506,55],[3040,1699,55],[3245,4125,55],[3297,3505,55],[3973,4631,55],[4483,3610,55],[4725,4724,55],[5086,1306,55],[5174,1306,55],[5620,5828,55],[83,1923,54],[167,379,54],[287,317,54],[362,390,54],[381,702,54],[392,441,54],[1243,5189,54],[1266,5170,54],[1363,3184,54],[1372,5919,54],[1425,4522,54],[1800,4149,54],[2185,2325,54],[2655,5080,54],[3400,3493,54,4333,54,4411,54],[3497,3672,54],[4214,4153,54,3417,50],[5140,5203,54],[69,1124,53],[74,75,53],[280,283,53,268,50],[428,3397,53],[490,4077,53],[844,4198,53],[923,4096,53],[1023,4531,53],[1054,1437,53],[1106,2019,53],[1321,1327,53],[1965,3432,53],[2122,2194,53],[3451,4318,53],[3699,4513,52],[0,2,50,3188,50,4219,50],[8,3504,50],[49,2846,50],[152,808,50],[196,201,50],[198,355,50],[333,2259,50],[336,1697,50],[421,1949,50,4596,50],[433,3350,50],[469,2004,50],[535,674,50],[629,660,50],[641,3586,50],[650,4589,50,4601,50],[843,1127,50],[1013,1019,50],[1017,1025,50],[1056,1438,50],[1057,4370,50],[1060,2976,50],[1074,3029,50,3874,50],[1075,3907,50],[1135,5314,50],[1423,4193,50],[1460,3132,50],[1530,1566,50],[1540,1567,50],[1554,1875,50],[1571,3293,50],[1729,4140,50],[1778,4025,50],[1798,4007,50],[1808,2962,50],[1883,3080,50],[1894,5002,50],[2025,5277,50],[2037,2141,50],[2038,3162,50],[2177,5466,50],[2263,2281,50],[2322,4516,50],[2337,2508,50],[2364,2430,50],[2449,5689,50],[2459,2576,50],[2517,3396,50],[2535,3005,50],[2590,4223,50],[2651,678,50],[2671,492,50],[2676,2677,50,5407,50],[2682,5799,50],[2685,5642,50],[2701,2790,50],[2721,4185,50],[2730,5401,50],[2911,4055,50],[2985,4447,50],[2990,4441,50],[3014,3887,50],[3017,5070,50],[3022,5747,50],[3028,3728,50],[3032,5384,50],[3043,5002,50],[3051,2997,50],[3065,5687,50],[3083,3206,50],[3096,5058,50],[3101,3921,50],[3148,3709,50],[3159,1802,50],[3183,5202,50],[3291,4714,50],[3303,4345,50],[3324,4484,50],[3383,1878,50],[3389,5266,50],[3402,3493,50],[3494,2658,50,5075,50],[3521,2246,50],[3535,3580,50],[3559,4603,50],[3679,3680,50],[3685,5258,50],[3692,2617,50],[3697,4629,50],[3720,5299,50],[3767,4748,50,4943,50],[3790,5626,50],[3807,5034,50],[3853,5031,50],[3896,3907,50,3917,50],[3946,3967,50],[4018,4024,50],[4022,4661,50],[4036,6221,50],[4039,3046,50],[4083,5303,50],[4297,3453,50],[4317,4165,50],[4398,4892,50],[4406,3967,50],[4416,6125,50],[4463,5650,50],[4479,6179,50],[4612,5143,50],[4627,618,50],[4646,5411,50],[4678,5716,50],[4698,5726,50,5925,50,5967,50],[4704,4419,50],[4741,5920,50,6006,50,6113,50],[4742,5376,50],[4743,5382,50],[4750,5235,50],[4753,5346,50],[4768,5311,50],[4796,5822,50],[4810,3162,50],[4826,4827,50,4831,50,4832,50],[4829,5776,50],[4838,4913,50],[4901,2,50],[4903,6107,50],[4927,4978,50],[4929,3434,50],[4982,6138,50],[4989,5868,50],[5010,5788,50],[5011,5022,50,5522,50],[5012,5771,50],[5015,5704,50],[5055,5362,50],[5057,5359,50,6072,50],[5061,5576,50],[5118,5189,50],[5283,5741,50],[5323,5324,50],[5353,5863,50],[5358,5972,50],[5372,5504,50,6152,50],[5386,5793,50],[5393,5935,50,6111,50,6151,50,6177,50],[5400,5540,50,5858,50],[5420,4724,50],[5482,5615,50],[5513,5514,50],[5523,5530,50],[5536,5521,50,6155,50],[5551,6023,50],[5556,4686,50],[5570,5837,50],[5574,5797,50],[5634,5852,50],[5656,5034,50],[5663,4999,50],[5678,5743,50],[5745,5790,50],[5748,6062,50,6162,50],[5749,5963,50],[5760,5764,50],[5765,6065,50,6164,50],[5774,6140,50],[5775,5776,50],[5781,5935,50],[5841,5865,50,6177,50],[5893,5890,50],[5936,6107,50],[5943,5362,50],[5955,6064,50],[5984,5985,50,5986,50],[6024,6023,50],[6027,6029,50],[6063,6066,50],[6067,6064,50],[6114,6197,50],[6157,6158,50],[6226,6233,50],[6231,6232,50]];
+get('data.json').then(d=>{D=d;D.x=SIMILAR.map(c=>c.filter((_,k)=>!k||k%2));D.pct=SIMILAR.map(c=>c.filter((_,k)=>k&&!(k%2)));D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('popstate',route)})
+ .catch(()=>{$('#side').textContent='تعذّر تحميل البيانات. تأكد من رفع data.json ثم أعد تحميل الصفحة.'});
 </script>
 </body>
 </html>
