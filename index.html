@@ -189,6 +189,15 @@ function rank(text,index){let q=norm(text);for(const[a,b]of letters)q=q.replace(
   if(v.n===q)s=2;else if((' '+v.n+' ').includes(' '+q+' '))s=1+q.length/v.n.length/2;
   if(s>.5)out.push([s,i])});
  return out.sort((a,b)=>b[0]-a[0]||a[1]-b[1])}
+// the verse whose letters are closest to what was heard, even when many words came out wrong
+function closest(text,index){const q=norm(text).replace(/ /g,'');if(q.length<12)return null;
+ let one={d:9},two=9;const n=q.length;let p=new Uint16Array(n+1),c=new Uint16Array(n+1);
+ index.forEach((v,i)=>{const s=v.s||(v.s=v.n.replace(/ /g,''));for(let k=0;k<=n;k++)p[k]=k;let best=n;
+  // the reading may begin anywhere in the verse
+  for(let j=0;j<s.length;j++){c[0]=0;for(let k=1;k<=n;k++){const a=p[k-1]+(q.charCodeAt(k-1)!==s.charCodeAt(j)),b=p[k]+1,d=c[k-1]+1;c[k]=a<b?(a<d?a:d):(b<d?b:d)}
+   if(c[n]<best)best=c[n];const t=p;p=c;c=t}
+  const d=best/n;if(d<one.d){two=one.d;one={i,d}}else if(d<two)two=d});
+ return one.d<=.2||one.d<=.48&&two-one.d>=.07?one:null}
 const groupOf=i=>D.m.findIndex(g=>g.includes(i));
 function openVerse(i){
  const g=D.m.findIndex(x=>x.includes(i));
@@ -260,7 +269,13 @@ function ding(){if(!audio)return;unlock();[[880,0],[1318.5,.12]].forEach(([f,at]
  o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.35);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.36)})}
 function hear(r,text){const words=norm(text).split(' ').filter(Boolean);if(!words.length)return;
  const before=r.got.size;r.heard.push(...words.map(w=>({w,used:false})));match(r);
- if(r.got.size>before){ding();[...r.got].slice(before).forEach(i=>r.list.prepend(verseRow(i,'✓')))}}
+ // many words misheard: take the verse the letters are closest to, if it is one of the asked ones
+ let note='';if(r.got.size===before){const hit=closest(text,r.index);
+  if(hit){const same=r.cand.find(c=>!r.got.has(c.i)&&c.w.join(' ')===r.index[hit.i].n);
+   if(same){r.got.add(same.i);r.heard.forEach(h=>h.used=true)}
+   else note=r.cand.some(c=>c.i===hit.i)?'هذه الآية محسوبة من قبل.':'أقرب آية: '+where(hit.i)+'، وليس فيها «'+r.word+'».'}}
+ if(r.got.size>before){ding();[...r.got].slice(before).forEach(i=>r.list.prepend(verseRow(i,'✓')))}
+ return note}
 function verseRow(i,sign){const b=btn(null,()=>openVerse(i),'occ');b.append(el('b',null,sign+' '+where(i)),el('span','q',D.t[i]));return b}
 function quizPage(s){
  s.append(el('h2',null,'الأسئلة • ماذا تعرف؟'));
@@ -271,7 +286,7 @@ function quizPage(s){
  const cut=btn('✓ انتهت الآية',()=>round&&round.mic&&round.mic.cut(true)),done=btn('انتهيت',()=>stopReading()),say=el('p'),list=el('div');
  bar.max=100;bar.value=0;bar.hidden=true;say.setAttribute('role','status');done.hidden=cut.hidden=true;get.hidden=model.ready;start.hidden=!model.ready;
  const form=el('form'),inp=el('input');form.id='find';inp.id='say';inp.placeholder='أو اكتب الآية هنا';inp.setAttribute('aria-label','اكتب الآية');form.hidden=true;
- form.append(inp,el('button',null,'أضف'));form.onsubmit=e=>{e.preventDefault();if(round){unlock();hear(round,inp.value);update();inp.value=''}};
+ form.append(inp,el('button',null,'أضف'));form.onsubmit=e=>{e.preventDefault();if(round){unlock();say.textContent=hear(round,inp.value)||'';update();inp.value=''}};
  const other=btn('سؤال آخر',()=>{stopRound();side()});
  s.append(box,get,bar,start,cut,done,typed,form,say,other,list);
  const update=()=>{score.textContent='ذكرت: '+round.got.size};
@@ -279,17 +294,17 @@ function quizPage(s){
   try{await model.load();get.hidden=bar.hidden=true;start.hidden=false;say.textContent='المايك جاهز.'}
   catch(e){get.disabled=false;bar.hidden=true;say.textContent='تعذّر التحميل: '+e.message}}
  async function begin(voice){unlock();start.disabled=typed.disabled=true;say.textContent='جارٍ التجهيز…';
-  const r=round={heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0,pending:0,mic:null};
+  const r=round={word,heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0,pending:0,mic:null};
   let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';start.disabled=typed.disabled=false;round=null;return}
   if(r!==round)return;
-  r.cand=index.map((v,i)=>({i,w:v.n.split(' ')})).filter(c=>c.w.some(w=>r.re.test(w)));
+  r.index=index;r.cand=index.map((v,i)=>({i,w:v.n.split(' ')})).filter(c=>c.w.some(w=>r.re.test(w)));
   let note='اكتب الآيات آية آية.';
   if(voice)try{const m=await openMic(part=>send(r,part));if(r!==round){m.close();return}r.mic=m;note='أستمع إليك… اسكت لحظة بعد كل آية، أو اضغط «انتهت الآية».'}
    catch{note='لم يُسمح بالمايك. اكتب الآيات بدلاً من ذلك.'}
   if(r!==round)return;
   update();say.textContent=note;get.hidden=bar.hidden=start.hidden=typed.hidden=true;form.hidden=done.hidden=false;cut.hidden=!r.mic;clock(r)}
  async function send(r,part){r.pending++;say.textContent='أتعرّف على قراءتك… تابع القراءة.';
-  try{const text=await model.read(part);if(r!==round)return;hear(r,text);update();say.textContent='سمعت: '+text}
+  try{const text=await model.read(part);if(r!==round)return;const note=hear(r,text)||'';update();say.textContent='سمعت: '+text+(note&&' — '+note)}
   catch(e){if(r!==round)return;say.textContent='تعذّر التعرف: '+e.message}
   if(!--r.pending&&r.closing)finish()}
  // the minute starts once the microphone is open, so the permission question is not counted
