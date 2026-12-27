@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تجربة المايك القرآني</title>
+<style>
+@font-face{font-family:"Q";src:url(q.woff2)}
+@font-face{font-family:"Plex";font-weight:400;src:url(ar400.woff2);unicode-range:U+0600-06FF}
+@font-face{font-family:"Plex";font-weight:600 700;src:url(ar700.woff2);unicode-range:U+0600-06FF}
+:root{--bg:#FBF7F0;--card:#fff;--ink:#1B1511;--mute:#7d6e61;--line:#E3CFB8;--o:#EE7B30;--blue:#1565d8}
+@media (prefers-color-scheme:dark){:root{--bg:#171310;--card:#221c17;--ink:#f3ece2;--mute:#b3a393;--line:#43362a;--blue:#6fb0ff}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.6 "Plex",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:8px 14px}
+button{cursor:pointer}button:hover{border-color:var(--o)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;max-width:1100px;margin:auto;padding:14px 16px}
+h1{font-size:20px;border-right:6px solid var(--o);padding-right:12px}
+nav{display:flex;flex-wrap:wrap;gap:6px}nav button{padding:8px 12px}
+nav button[aria-current=true]{background:var(--o);border-color:var(--o);color:#fff;font-weight:700}
+main{max-width:1100px;margin:auto;padding:0 16px 32px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:20px;align-items:start}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+#side{display:flex;flex-direction:column;gap:10px}
+#list{display:flex;flex-direction:column;gap:8px;max-height:68vh;overflow:auto;padding:2px}
+@media(max-width:800px){#list{max-height:44vh}}
+.item{text-align:right;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.item[aria-current=true]{border-color:var(--o);box-shadow:inset -5px 0 var(--o)}
+.num{flex:none;min-width:34px;height:34px;border-radius:50%;border:2px solid var(--o);display:grid;place-items:center;font-weight:700;font-size:14px}
+.q{font-family:"Q",serif;font-size:24px;line-height:1.9}
+.badge{background:var(--o);color:#fff;border-radius:40px;padding:0 10px;font-size:13px;white-space:nowrap}
+small{color:var(--mute);font-size:13px}
+.box{background:var(--card);border:2px solid var(--o);border-radius:18px;padding:12px 16px;text-align:center}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
+#page{position:relative;background:#fff;border-radius:6px;overflow:hidden;touch-action:pan-y;direction:ltr}
+#page img{display:block;max-width:none;height:auto}
+#page i{position:absolute;background:#FFD43B;mix-blend-mode:multiply;border-radius:8px}
+#jump{width:90px}
+#find{display:flex;gap:8px}#say{flex:1;min-width:0}
+#hits{display:flex;flex-direction:column;gap:6px}
+#hits .q{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.listing main{grid-template-columns:minmax(0,760px);justify-content:center}
+body.listing #mushaf{display:none}
+body.listing #list{max-height:none;overflow:visible}
+.tools{display:flex;gap:8px;flex-wrap:wrap}.tools>*{flex:1}
+.occ{display:block;width:100%;text-align:right;margin-top:8px}
+.occ[aria-current=true]{border-color:var(--o);box-shadow:inset -5px 0 var(--o)}
+.occ b{font-size:14px}
+.occ .q{display:block;font-size:22px}
+mark{background:none;font-weight:700}mark.n{color:var(--o)}mark.d{color:var(--blue)}
+h2{font-size:18px}
+.clock{font-size:44px;font-weight:700;color:var(--o);font-variant-numeric:tabular-nums}summary{cursor:pointer;padding:10px 0}[hidden]{display:none!important}
+main.try{display:flex;flex-direction:column;gap:12px;max-width:640px;margin:auto;padding:16px;text-align:center}
+main.try button{font-size:18px;padding:14px}progress{width:100%;accent-color:var(--o)}
+</style>
+</head>
+<body>
+<main class="try">
+<h2>تجربة المايك القرآني</h2>
+<small>هذه صفحة تجربة فقط. النموذج whisper-base-ar-quran (ترتيل)، ويعمل داخل جهازك ولا يُرسل صوتك. أول تنزيل نحو 100 ميجابايت، ويُفضّل على Wi-Fi.</small>
+<button id="get">حمّل النموذج</button>
+<progress id="bar" max="100" value="0" hidden></progress>
+<button id="rec" hidden>🎤 ابدأ القراءة</button>
+<p id="say" role="status"></p>
+<div id="out"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+// typed verse search
+const norm=t=>t.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'').replace(/[^\u0621-\u064A ]/g,' ').replace(/\s+/g,' ').trim();
+// the opening letters are heard as their names
+const letters=[['الف لام ميم صاد','المص'],['الف لام ميم را','المر'],['الف لام ميم','الم'],['الف لام را','الر'],['كاف ها يا عين صاد','كهيعص'],['طا سين ميم','طسم'],['حا ميم','حم'],['يا سين','يس'],['طا ها','طه'],['طا سين','طس'],['عين سين قاف','عسق']];
+const grams=t=>{const c=' '+t+' ',g=new Set();for(let i=0;i<c.length-2;i++)g.add(c.slice(i,i+3));return g};
+
+function rank(text,index){let q=norm(text);for(const[a,b]of letters)q=q.replace(norm(a),b);
+ if(q.length<2)return[];const Q=grams(q),out=[];
+ index.forEach((v,i)=>{let c=0;for(const g of Q)if(v.g.has(g))c++;
+  const inside=c/Q.size,cover=c/v.g.size;
+  let s=.75*inside+.25*Math.min(1,cover);
+  if(v.n===q)s=2;else if((' '+v.n+' ').includes(' '+q+' '))s=1+q.length/v.n.length/2;
+  if(s>.5)out.push([s,i])});
+ return out.sort((a,b)=>b[0]-a[0]||a[1]-b[1])}
+
+const worker=`import {pipeline,env} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+env.allowLocalModels=false;let asr;
+onmessage=async({data})=>{try{
+ if(data.load){asr=await pipeline('automatic-speech-recognition','iqbalaesthetic/Basira',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&/decoder/.test(p.file))postMessage({progress:p.progress})}});postMessage({ready:true});return}
+ const t=performance.now(),r=await asr(data.audio,{language:'arabic',task:'transcribe'});
+ postMessage({text:r.text,seconds:(performance.now()-t)/1000})
+}catch(e){postMessage({error:String(e&&e.message||e)})}}`;
+let W,index,data,recorder,stopper;
+const say=t=>$('#say').textContent=t;
+const fail=t=>{say('حدث خطأ. صوّر الشاشة وأرسلها: '+t);$('#get').disabled=false;$('#rec').disabled=false};
+$('#get').onclick=async()=>{$('#get').disabled=true;say('جارٍ التنزيل…');$('#bar').hidden=false;
+ try{const get=u=>fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json()});
+  const [s,d]=await Promise.all([get('search.json'),get('data.json')]);data=d;index=s.map(t=>{const n=norm(t);return{n,g:grams(n)}})}catch(e){return fail(e.message)}
+ W=new Worker(URL.createObjectURL(new Blob([worker],{type:'text/javascript'})),{type:'module'});
+ W.onerror=e=>fail(e.message||'تعذّر تحميل مكتبة التعرف');
+ W.onmessage=({data:m})=>{if(m.error)return fail(m.error);
+  if(m.progress!=null)$('#bar').value=m.progress;
+  else if(m.ready){$('#bar').hidden=$('#get').hidden=true;$('#rec').hidden=false;say('جاهز. اضغط ثم اقرأ آية واحدة.')}
+  else result(m)};
+ W.postMessage({load:true})};
+$('#rec').onclick=async()=>{
+ if(recorder&&recorder.state==='recording'){recorder.stop();return}
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){return fail('لم يُسمح بالمايك ('+e.name+')')}
+ const parts=[];recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>parts.push(e.data);
+ recorder.onstop=async()=>{clearTimeout(stopper);stream.getTracks().forEach(t=>t.stop());$('#rec').textContent='🎤 ابدأ القراءة';$('#rec').disabled=true;say('جارٍ التعرف…');
+  try{const audio=await to16k(new Blob(parts,{type:recorder.mimeType}));W.postMessage({audio},[audio.buffer])}catch(e){fail('تعذّر قراءة التسجيل ('+e.message+')')}};
+ recorder.start();$('#rec').textContent='⏹ انتهيت';say('أسجّل… (حتى 28 ثانية)');$('#out').textContent='';
+ stopper=setTimeout(()=>recorder.state==='recording'&&recorder.stop(),28000)};
+// the model wants one channel at 16 kHz
+async function to16k(blob){const C=window.AudioContext||window.webkitAudioContext,c=new C(),buf=await c.decodeAudioData(await blob.arrayBuffer());c.close();
+ const o=new OfflineAudioContext(1,Math.ceil(buf.duration*16000),16000),src=o.createBufferSource();src.buffer=buf;src.connect(o.destination);src.start();
+ return (await o.startRendering()).getChannelData(0).slice()}
+function result({text,seconds}){$('#rec').disabled=false;say('استغرق التعرف '+seconds.toFixed(1)+' ثانية.');
+ const out=$('#out');out.textContent='';const heard=el('div','box');heard.append(el('small',null,'ما سمعه النموذج'),el('div','q',text||'—'));out.append(heard);
+ const r=rank(text,index).slice(0,3);if(!r.length){out.append(el('p',null,'لم أجد آية قريبة.'));return}
+ r.forEach(([,i],k)=>{const a=data.a[i],b=el('div','occ box');b.append(el('small',null,(k?'احتمال آخر: ':'الآية: ')+'سورة '+data.s[a[0]-1]+'، الآية '+a[1]),el('div','q',data.t[i]));out.append(b)})}
+</script>
+</body>
+</html>
