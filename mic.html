@@ -87,12 +87,13 @@ const worker=`import {pipeline,env} from 'https://cdn.jsdelivr.net/npm/@huggingf
 env.allowLocalModels=false;let asr;
 onmessage=async({data})=>{try{
  if(data.load){asr=await pipeline('automatic-speech-recognition','iqbalaesthetic/Basira',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&/decoder/.test(p.file))postMessage({progress:p.progress})}});postMessage({ready:true});return}
- const t=performance.now(),r=await asr(data.audio,{language:'arabic',task:'transcribe'});
+ const t=performance.now(),r=await asr(data.audio);
  postMessage({text:r.text,seconds:(performance.now()-t)/1000})
 }catch(e){postMessage({error:String(e&&e.message||e)})}}`;
 let W,index,data,recorder,stopper;
 const say=t=>$('#say').textContent=t;
 const fail=t=>{say('حدث خطأ. صوّر الشاشة وأرسلها: '+t);$('#get').disabled=false;$('#rec').disabled=false};
+if(location.protocol==='file:'){$('#get').disabled=true;say('هذه الصفحة لا تعمل من ملف على الجهاز. ارفعها ثم افتحها من رابط الموقع.')}
 $('#get').onclick=async()=>{$('#get').disabled=true;say('جارٍ التنزيل…');$('#bar').hidden=false;
  try{const get=u=>fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json()});
   const [s,d]=await Promise.all([get('search.json'),get('data.json')]);data=d;index=s.map(t=>{const n=norm(t);return{n,g:grams(n)}})}catch(e){return fail(e.message)}
