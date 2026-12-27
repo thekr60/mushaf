@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المصحف والمتطابقات</title>
+<meta name="claude:search" content="مصحف مصوّر من 604 صفحات مع فهرس السور. زر المتطابقات يعرض الآيات المكررة بنصها في القرآن الكريم، ويظلل كل موضع على صفحته. Quran page viewer with repeated verses highlighted.">
+<style>
+@font-face{font-family:"Q";src:url(q.woff2)}
+@font-face{font-family:"Plex";font-weight:400;src:url(ar400.woff2);unicode-range:U+0600-06FF}
+@font-face{font-family:"Plex";font-weight:600 700;src:url(ar700.woff2);unicode-range:U+0600-06FF}
+:root{--bg:#FBF7F0;--card:#fff;--ink:#1B1511;--mute:#7d6e61;--line:#E3CFB8;--o:#EE7B30}
+@media (prefers-color-scheme:dark){:root{--bg:#171310;--card:#221c17;--ink:#f3ece2;--mute:#b3a393;--line:#43362a}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.6 "Plex",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:8px 14px}
+button{cursor:pointer}button:hover{border-color:var(--o)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;max-width:1100px;margin:auto;padding:14px 16px}
+h1{font-size:20px;border-right:6px solid var(--o);padding-right:12px}
+nav{display:flex;gap:8px}
+nav button[aria-current=true]{background:var(--o);border-color:var(--o);color:#fff;font-weight:700}
+main{max-width:1100px;margin:auto;padding:0 16px 32px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:20px;align-items:start}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+#side{display:flex;flex-direction:column;gap:10px}
+#list{display:flex;flex-direction:column;gap:8px;max-height:68vh;overflow:auto;padding:2px}
+@media(max-width:800px){#list{max-height:44vh}}
+.item{text-align:right;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.item[aria-current=true]{border-color:var(--o);box-shadow:inset -5px 0 var(--o)}
+.num{flex:none;min-width:34px;height:34px;border-radius:50%;border:2px solid var(--o);display:grid;place-items:center;font-weight:700;font-size:14px}
+.q{font-family:"Q",serif;font-size:24px;line-height:1.9}
+.badge{background:var(--o);color:#fff;border-radius:40px;padding:0 10px;font-size:13px;white-space:nowrap}
+small{color:var(--mute);font-size:13px}
+.box{background:var(--card);border:2px solid var(--o);border-radius:18px;padding:12px 16px;text-align:center}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
+#page{position:relative;background:#fff;border-radius:6px;overflow:hidden;touch-action:pan-y;direction:ltr}
+#page img{display:block;max-width:none;height:auto}
+#page i{position:absolute;background:#FFD43B;mix-blend-mode:multiply;border-radius:8px}
+#jump{width:90px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<header>
+<h1>المصحف والمتطابقات</h1>
+<nav><button data-v="p">المصحف</button><button data-v="s">السور</button><button data-v="m">المتطابقات</button></nav>
+</header>
+<main>
+<section id="side" aria-label="القائمة"></section>
+<section aria-label="صفحة المصحف">
+ <div class="bar"><button id="prev">→ السابقة</button><label>صفحة <input id="jump" type="number" min="1" max="604" inputmode="numeric"></label><button id="next">التالية ←</button></div>
+ <div id="page"><img id="img" alt=""></div>
+ <p id="status" role="status"><small></small></p>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let D,view='p',page=1,group=null,occ=0,query='',order='pos';
+const plain=t=>t.normalize('NFD').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/[أإآٱا]/g,'').replace(/ى/g,'ي').replace(/[ؤئء]/g,'').replace(/\s+/g,' ').trim();
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const surahStart=[];
+// every file in p/ holds four pages side by side, each in an 843px cell
+const file=p=>'p/'+String((p-1)/4|0).padStart(3,'0')+'.webp';
+function draw(){
+ const img=$('#img'),small=page<3,W=small?843:807,H=small?1140:1205;
+ $('#page').style.aspectRatio=W+'/'+H;img.src=file(page);img.style.width=3372/W*100+'%';img.style.marginLeft=-((page-1)%4)*843/W*100+'%';img.alt='صفحة '+page+' من المصحف';
+ $('#page').querySelectorAll('i').forEach(e=>e.remove());
+ if(group!=null)D.m[group].forEach(i=>{const a=D.a[i];if(a[2]!==page)return;
+  a[3].forEach(([l,lo,hi])=>{const h=small?50:66,cy=small?414+52.7*l:112+70.4*l,m=el('i');
+   Object.assign(m.style,{left:lo/W*100+'%',width:(hi-lo)/W*100+'%',top:(cy-h/2)/H*100+'%',height:h/H*100+'%'});
+   if(i!==D.m[group][occ])m.style.opacity=.6;
+   $('#page').append(m)})});
+ $('#jump').value=page;$('#prev').disabled=page<=1;$('#next').disabled=page>=604;
+ const on=[...new Set(D.a.filter(a=>a[2]===page).map(a=>D.s[a[0]-1]))];
+ $('#status small').textContent='في هذه الصفحة: '+on.map(n=>'سورة '+n).join('، ');
+ for(const p of [page-1,page+1])if(p>0&&p<605)new Image().src=file(p);
+}
+function hash(){const h=view==='m'&&group!=null?'m-'+(group+1)+'-'+(occ+1):'p-'+page;history.replaceState(null,'','#'+h)}
+function go(p){page=Math.min(604,Math.max(1,p|0||1));draw();hash()}
+function pick(g,o){group=g;occ=o;page=D.a[D.m[g][o]][2];side();draw();hash()}
+function side(){
+ const s=$('#side'),old=$('#list'),top=old&&old.dataset.v===view?old.scrollTop:0;s.textContent='';
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===view));
+ const list=el('div');list.id='list';list.dataset.v=view;
+ if(view==='p'){s.append(el('div','box','تصفّح المصحف بالأزرار أو بالسحب، أو اكتب رقم الصفحة. اختر «المتطابقات» لعرض الآيات المكررة وتظليلها.'));return}
+ if(view==='s'){D.s.forEach((n,k)=>{const b=el('button','item');b.append(el('span',null,(k+1)+'. سورة '+n),el('small',null,'صفحة '+D.a[surahStart[k]][2]));b.onclick=()=>{go(D.a[surahStart[k]][2]);if(innerWidth<=800)$('#img').scrollIntoView({behavior:'smooth'})};list.append(b)});s.append(list);list.scrollTop=top;return}
+ if(group!=null){
+  const g=D.m[group],box=el('div','box');
+  box.append(el('small',null,'المتطابقة رقم '+(group+1)+' من '+D.m.length),el('div','q',D.t[g[occ]]),el('small',null,'وردت '+times(g.length)+' • الموضع '+(occ+1)+' من '+g.length));
+  const chips=el('div');chips.style.cssText='display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px;max-height:130px;overflow:auto';
+  g.forEach((i,o)=>{const a=D.a[i],b=el('button','item',D.s[a[0]-1]+' '+a[1]);b.setAttribute('aria-current',o===occ);b.title='صفحة '+a[2];b.onclick=()=>{pick(group,o);if(innerWidth<=800)$('#img').scrollIntoView({behavior:'smooth'})};chips.append(b)});
+  box.append(chips);s.append(box);
+ }
+ const row=el('div','row'),inp=el('input'),sel=el('select');
+ inp.placeholder='ابحث في الآية أو اسم السورة';inp.setAttribute('aria-label','بحث');inp.value=query;
+ sel.setAttribute('aria-label','الترتيب');sel.add(new Option('ترتيب المصحف','pos'));sel.add(new Option('الأكثر تكراراً','n'));sel.value=order;
+ row.append(inp,sel);const count=el('small');s.append(row,count,list);
+ const fill=()=>{list.textContent='';const q=plain(query);
+  const ids=D.m.map((_,i)=>i).filter(i=>!q||plain(D.t[D.m[i][0]]).includes(q)||D.m[i].some(k=>plain(D.s[D.a[k][0]-1]).includes(q)));
+  if(order==='n')ids.sort((a,b)=>D.m[b].length-D.m[a].length);
+  count.textContent=ids.length?ids.length+' من '+D.m.length+' متطابقة':'لا توجد نتيجة. جرّب كلمة أقصر.';
+  ids.forEach(i=>{const g=D.m[i],b=el('button','item'),left=el('span');
+   left.append(el('div','q',D.t[g[0]]),el('small',null,[...new Set(g.map(k=>D.s[D.a[k][0]-1]))].join('، ')));
+   left.style.flex='1';b.append(el('span','num',i+1),left,el('span','badge',g.length+'×'));b.setAttribute('aria-current',i===group);b.onclick=()=>{pick(i,0);if(innerWidth<=800)scrollTo({top:0,behavior:'smooth'})};list.append(b)})};
+ inp.oninput=()=>{query=inp.value;fill()};sel.onchange=()=>{order=sel.value;fill()};fill();list.scrollTop=top;
+}
+const times=n=>n===2?'مرتين':n<=10?n+' مرات':n+' مرة';
+function route(){const [v,a,b]=location.hash.slice(1).split('-');
+ if(v==='m'){view='m';const g=+a-1;if(D.m[g]){pick(g,D.m[g][+b-1]!=null?+b-1:0);return}group=null}
+ else{view='p';group=null;page=Math.min(604,Math.max(1,+a||1))}
+ side();draw()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;if(view!=='m')group=null;side();draw();hash()});
+$('#prev').onclick=()=>go(page-1);$('#next').onclick=()=>go(page+1);$('#jump').onchange=e=>go(+e.target.value);
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;if(e.key==='ArrowLeft')go(page+1);if(e.key==='ArrowRight')go(page-1)});
+let x0,y0;$('#page').addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
+$('#page').addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))go(page+(dx>0?1:-1))});
+fetch('data.json').then(r=>r.json()).then(d=>{D=d;D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('hashchange',route)})
+ .catch(()=>{$('#side').textContent='تعذّر تحميل البيانات. أعد تحميل الصفحة.'});
+</script>
+</body>
+</html>
