@@ -146,7 +146,7 @@ const groupOf=i=>D.m.findIndex(g=>g.includes(i));
 function open_(i){const g=groupOf(i);
  if(g>=0){view='m';solo=null;query='';pick(g,D.m[g].indexOf(i))}
  else{view='p';group=null;solo=i;page=D.a[i][2];side();draw();history.replaceState(null,'','#p-'+page)}
- setTimeout(()=>$('#page').scrollIntoView({behavior:'smooth',block:'nearest'}),50)}
+ setTimeout(()=>$('#page').scrollIntoView({behavior:'smooth',block:'start'}),50)}
 async function search(text){const box=$('#hits'),say=$('#heard');box.textContent='';say.textContent='جارٍ البحث…';
  let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';return}
  const r=rank(text,index);
@@ -154,26 +154,41 @@ async function search(text){const box=$('#hits'),say=$('#heard');box.textContent
  // repeats of the same verse count as one result
  const seen=new Set(),top=[];for(const[s,i]of r){const g=groupOf(i),k=g<0?'a'+i:'g'+g;if(seen.has(k))continue;seen.add(k);top.push([s,i]);if(top.length===5)break}
  // jump only when no other verse also holds the whole phrase
+ // always go to the closest verse; other close ones are offered under the search box
  const sure=top.length===1||(top[1][0]<1&&(top[0][0]>=1||(top[0][0]>=.8&&top[0][0]-top[1][0]>=.12)));
- if(sure){const i=top[0][1],a=D.a[i];say.textContent='سورة '+D.s[a[0]-1]+'، الآية '+a[1];open_(i);return}
- say.textContent='وجدت أكثر من آية قريبة، اختر:';
- top.forEach(([,i])=>{const a=D.a[i],g=groupOf(i),b=el('button','item');const left=el('span');
-  left.append(el('div','q',D.t[i]),el('small',null,'سورة '+D.s[a[0]-1]+' • الآية '+a[1]));b.append(left);
-  if(g>=0)b.append(el('span','badge',D.m[g].length+'×'));b.onclick=()=>{box.textContent='';say.textContent='';open_(i)};box.append(b)})}
+ const where=i=>'سورة '+D.s[D.a[i][0]-1]+'، الآية '+D.a[i][1];
+ say.textContent=where(top[0][1])+(sure?'':' • إن لم تكن هي، اختر من القائمة:');
+ open_(top[0][1]);
+ if(!sure)top.slice(1,4).forEach(([,i])=>{const g=groupOf(i),b=el('button','item');const left=el('span');
+  left.append(el('div','q',D.t[i]),el('small',null,where(i)));b.append(left);
+  if(g>=0)b.append(el('span','badge',D.m[g].length+'×'));b.onclick=()=>{box.textContent='';say.textContent=where(i);open_(i)};box.append(b)})}
 $('#find').onsubmit=e=>{e.preventDefault();const t=$('#say').value.trim();if(t&&D)search(t)};
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition,mic=$('#mic');let rec=null;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,mic=$('#mic');
+let rec=null,timer=0,heard='',failed='',index=null;
+const label=on=>{mic.setAttribute('aria-pressed',on);mic.querySelector('span').textContent=on?'أستمع… اضغط للإنهاء':'اقرأ آية'};
+// drop the recogniser completely, so a browser that never reports its end cannot block the next press
+function release(){clearTimeout(timer);const r=rec;rec=null;label(false);if(!r)return;r.onresult=r.onerror=r.onend=null;try{r.abort()}catch{}}
+function finish(){const t=heard;release();
+ if(t&&D){search(t);return}
+ $('#heard').textContent=failed==='not-allowed'||failed==='service-not-allowed'?'لم يُسمح باستخدام الميكروفون. اسمح به من إعدادات المتصفح.':failed==='network'?'التعرّف على الصوت يحتاج إلى الإنترنت.':'لم أسمع شيئاً. اضغط وأعد القراءة.'}
+const wait=ms=>{clearTimeout(timer);timer=setTimeout(finish,ms)};
+function clearLast(){$('#say').value='';$('#heard').textContent='';$('#hits').textContent='';solo=null;group=null;side();draw()}
+// jump while still reciting once four words or more fit one verse only
+function unique(t){if(!index||norm(t).split(' ').length<4)return false;const r=rank(t,index);if(!r.length||r[0][0]<1)return false;
+ const g=groupOf(r[0][1]);return !r.slice(1).some(([s,i])=>s>=1&&(g<0||groupOf(i)!==g))}
 if(!SR){mic.hidden=true;$('#say').placeholder='اكتب جزءاً من الآية';$('#heard').textContent='متصفحك لا يدعم البحث بالصوت. جرّب Chrome أو Safari، أو اكتب الآية.'}
-else mic.onclick=()=>{if(rec){rec.stop();return}
- load().catch(()=>{});
- let text='',failed='';rec=new SR();rec.lang='ar-SA';rec.interimResults=true;rec.continuous=false;
- const label=on=>{mic.setAttribute('aria-pressed',on);mic.querySelector('span').textContent=on?'أستمع… اضغط للإنهاء':'اقرأ آية'};
- rec.onresult=e=>{text=[...e.results].map(x=>x[0].transcript).join(' ');$('#say').value=text};
- rec.onerror=e=>{failed=e.error};
- rec.onend=()=>{rec=null;label(false);
-  if(text&&D)search(text);
-  else $('#heard').textContent=failed==='not-allowed'||failed==='service-not-allowed'?'لم يُسمح باستخدام الميكروفون. اسمح به من إعدادات المتصفح.':failed==='network'?'التعرّف على الصوت يحتاج إلى الإنترنت.':'لم أسمع شيئاً. اضغط وأعد القراءة.'};
- $('#hits').textContent='';$('#heard').textContent='';label(true);
- try{rec.start()}catch{rec=null;label(false)}};
+else mic.onclick=()=>{if(rec){finish();return}
+ if(!D)return;
+ load().then(x=>index=x).catch(()=>{});
+ clearLast();heard='';failed='';
+ const r=rec=new SR();r.lang='ar-SA';r.interimResults=true;r.continuous=false;
+ r.onresult=e=>{if(r!==rec)return;const all=[...e.results];heard=all.map(x=>x[0].transcript).join(' ').trim();$('#say').value=heard;
+  if(all.every(x=>x.isFinal)||unique(heard))finish();else wait(2500)};
+ r.onerror=e=>{if(r===rec)failed=e.error};
+ r.onend=()=>{if(r===rec)finish()};
+ label(true);wait(9000);
+ try{r.start()}catch{failed='start';finish()}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
 fetch('data.json').then(r=>r.json()).then(d=>{D=d;D.a.forEach((a,i)=>{if(a[1]===1)surahStart[a[0]-1]=i});route();addEventListener('hashchange',route)})
  .catch(()=>{$('#side').textContent='تعذّر تحميل البيانات. أعد تحميل الصفحة.'});
 </script>
