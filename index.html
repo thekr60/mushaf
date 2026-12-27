@@ -61,7 +61,7 @@ const plain=t=>t.normalize('NFD').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const surahStart=[];
 // every file in p/ holds four pages side by side, each in an 843px cell
-const file=p=>'p/'+String((p-1)/4|0).padStart(3,'0')+'.webp';
+const file=p=>''+String((p-1)/4|0).padStart(3,'0')+'.webp';
 function draw(){
  const img=$('#img'),small=page<3,W=small?843:807,H=small?1140:1205;
  $('#page').style.aspectRatio=W+'/'+H;img.src=file(page);img.style.width=3372/W*100+'%';img.style.marginLeft=-((page-1)%4)*843/W*100+'%';img.alt='صفحة '+page+' من المصحف';
