@@ -51,6 +51,7 @@ body.listing #list{max-height:none;overflow:visible}
 .occ .q{display:block;font-size:22px}
 mark{background:none;font-weight:700}mark.n{color:var(--o)}mark.d{color:var(--blue)}
 h2{font-size:18px}
+progress{width:100%;accent-color:var(--o)}
 .clock{font-size:44px;font-weight:700;color:var(--o);font-variant-numeric:tabular-nums}summary{cursor:pointer;padding:10px 0}[hidden]{display:none!important}
 </style>
 </head>
@@ -204,9 +205,44 @@ const WORDS='الجبال الرياح الشمس القمر النجوم الب
 function nextWord(){let seen=[];try{seen=JSON.parse(localStorage.getItem('asked'))||[]}catch{}
  let left=WORDS.filter(w=>!seen.includes(w));if(!left.length){left=WORDS.filter(w=>w!==lastWord);seen=[]}
  const w=left[Math.random()*left.length|0];lastWord=w;try{localStorage.setItem('asked',JSON.stringify([...seen,w]))}catch{}return w}
-const SECONDS=60,Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
+const SECONDS=60;
+// the Quran speech model runs in a worker on the device; it is fetched once, on request
+const WORKER=`import {pipeline,env} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+env.allowLocalModels=false;let asr;
+// one reading at a time: the model cannot run two at once
+let line=Promise.resolve();onmessage=({data})=>{line=line.then(()=>work(data))};
+async function work(data){try{
+ if(data.load){asr=await pipeline('automatic-speech-recognition','iqbalaesthetic/Basira',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&/decoder/.test(p.file))postMessage({progress:p.progress})}});postMessage({ready:true});return}
+ const r=await asr(data.audio);postMessage({id:data.id,text:r.text})
+}catch(e){postMessage({id:data.id,error:String(e&&e.message||e)})}}`;
+const model={w:null,ready:false,loading:null,waiting:new Map(),id:0,progress:null,
+ drop(err){this.w&&this.w.terminate();this.w=null;this.ready=false;this.loading=null;this.waiting.forEach(f=>f.no(err));this.waiting.clear()},
+ load(){return this.loading||(this.loading=new Promise((yes,no)=>{const w=this.w=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})),{type:'module'});
+   const fail=m=>{const e=new Error(m||'تعذّر تحميل مكتبة التعرف');this.drop(e);no(e)};
+   w.onerror=e=>fail(e.message);
+   w.onmessage=({data:m})=>{if(m.progress!=null){this.progress&&this.progress(m.progress);return}
+    if(m.ready){this.ready=true;yes();return}
+    const f=this.waiting.get(m.id);if(f){this.waiting.delete(m.id);m.error?f.no(new Error(m.error)):f.yes(m.text)}else if(m.error)fail(m.error)};
+   w.postMessage({load:true})}))},
+ read(audio){return new Promise((yes,no)=>{if(!this.ready)return no(new Error('النموذج غير محمّل'));const id=++this.id;this.waiting.set(id,{yes,no});this.w.postMessage({id,audio},[audio.buffer])})}};
+// one channel at 16 kHz, from the recorded blocks
+function to16k(parts,rate){const n=parts.reduce((a,p)=>a+p.length,0),all=new Float32Array(n);let at=0;parts.forEach(p=>{all.set(p,at);at+=p.length});
+ const step=rate/16000,out=new Float32Array(Math.floor(n/step));
+ for(let i=0;i<out.length;i++){const a=Math.floor(i*step),b=Math.max(a+1,Math.floor((i+1)*step));let t=0;for(let k=a;k<b&&k<n;k++)t+=all[k];out[i]=t/(b-a)}return out}
+// keeps the microphone open and hands over one reading at each pause (or when asked to)
+async function openMic(onPart){const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ const src=audio.createMediaStreamSource(stream),node=audio.createScriptProcessor(4096,1,1),mute=audio.createGain();mute.gain.value=0;
+ let parts=[],len=0,voiced=0,quiet=0,floor=.01;const rate=audio.sampleRate;
+ const cut=asked=>{if(len>rate*.5&&(asked||voiced>.6))onPart(to16k(parts,rate));parts=[];len=voiced=quiet=0};
+ node.onaudioprocess=e=>{const x=e.inputBuffer.getChannelData(0).slice(),sec=x.length/rate;let q=0;for(const v of x)q+=v*v;const loud=Math.sqrt(q/x.length);
+  floor=loud<floor?loud:floor*.998+loud*.002;parts.push(x);len+=x.length;
+  if(loud>Math.min(.05,Math.max(.012,floor*3))){voiced+=sec;quiet=0}else quiet+=sec;
+  if(voiced<=.2)while(len>rate*8)len-=parts.shift().length;
+  if(voiced>.6&&quiet>1.1||len>rate*25)cut(false);else if(voiced<=.6&&quiet>2)voiced=0};
+ src.connect(node);node.connect(mute);mute.connect(audio.destination);
+ return{cut,close(){node.onaudioprocess=null;src.disconnect();node.disconnect();mute.disconnect();stream.getTracks().forEach(t=>t.stop())}}}
 let lastWord='',round=null;
-function stopRound(){if(!round)return;const r=round;round=null;r.over=true;clearInterval(r.tick);if(r.rec){r.rec.onend=r.rec.onresult=r.rec.onerror=r.rec.onstart=null;try{r.rec.abort()}catch{}}}
+function stopRound(){if(!round)return;const r=round;round=null;r.over=true;clearInterval(r.tick);if(r.mic){r.mic.close();r.mic=null}}
 // which uncounted verses do the heard words hold? each needs 3 words in a row, one of them the asked word
 function match(r){
  for(;;){let best=null;
@@ -231,37 +267,39 @@ function quizPage(s){
  const word=nextWord(),stem=word==='داود'?'داوود':norm(word).replace(/^ال/,''),box=el('div','box'),time=el('div','clock','1:00'),score=el('h2',null,'');
  box.append(el('h2',null,'كم آية تقدر تذكرها ورد فيها لفظ «'+word+'» في دقيقة؟'),
   el('small',null,'اقرأ من كل آية ثلاث كلمات متتالية على الأقل (أو الآية كاملة إن كانت أقصر)، فيها الكلمة المطلوبة.'),time,score);
- const start=btn(Rec?'🎤 شغّل المايك وابدأ':'ابدأ',()=>begin()),done=btn('انتهيت',()=>finish()),say=el('p'),list=el('div');
- say.setAttribute('role','status');done.hidden=true;
+ const get=btn('⬇️ حمّل المايك القرآني (نحو 100 ميجابايت)',()=>fetchModel()),bar=el('progress'),start=btn('🎤 شغّل المايك وابدأ',()=>begin(true)),typed=btn('أو العب بالكتابة',()=>begin(false));
+ const cut=btn('✓ انتهت الآية',()=>round&&round.mic&&round.mic.cut(true)),done=btn('انتهيت',()=>stopReading()),say=el('p'),list=el('div');
+ bar.max=100;bar.value=0;bar.hidden=true;say.setAttribute('role','status');done.hidden=cut.hidden=true;get.hidden=model.ready;start.hidden=!model.ready;
  const form=el('form'),inp=el('input');form.id='find';inp.id='say';inp.placeholder='أو اكتب الآية هنا';inp.setAttribute('aria-label','اكتب الآية');form.hidden=true;
  form.append(inp,el('button',null,'أضف'));form.onsubmit=e=>{e.preventDefault();if(round){unlock();hear(round,inp.value);update();inp.value=''}};
- const mic=btn('🎤 تابع الاستماع',()=>listen(round));mic.hidden=true;
  const other=btn('سؤال آخر',()=>{stopRound();side()});
- s.append(box,start,mic,done,form,say,other,list);
+ s.append(box,get,bar,start,cut,done,typed,form,say,other,list);
  const update=()=>{score.textContent='ذكرت: '+round.got.size};
- async function begin(){unlock();start.disabled=true;say.textContent='جارٍ التجهيز…';
-  const r=round={heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0,last:''};
-  let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';start.disabled=false;round=null;return}
+ async function fetchModel(){get.disabled=true;bar.hidden=false;say.textContent='جارٍ التنزيل… أول مرة فقط.';model.progress=p=>bar.value=p;
+  try{await model.load();get.hidden=bar.hidden=true;start.hidden=false;say.textContent='المايك جاهز.'}
+  catch(e){get.disabled=false;bar.hidden=true;say.textContent='تعذّر التحميل: '+e.message}}
+ async function begin(voice){unlock();start.disabled=typed.disabled=true;say.textContent='جارٍ التجهيز…';
+  const r=round={heard:[],got:new Set(),list,re:new RegExp('^[وف]?[بك]?(ال|لل|ل)?'+stem+'ا?$'),over:false,endAt:0,pending:0,mic:null};
+  let index;try{index=await load()}catch{say.textContent='تعذّر تحميل ملف البحث. أعد المحاولة.';start.disabled=typed.disabled=false;round=null;return}
   if(r!==round)return;
   r.cand=index.map((v,i)=>({i,w:v.n.split(' ')})).filter(c=>c.w.some(w=>r.re.test(w)));
-  update();start.hidden=true;form.hidden=false;
-  if(Rec)listen(r);else{say.textContent='متصفحك لا يدعم المايك. اكتب الآيات بدلاً من ذلك.';clock(r)}}
- // the minute starts when the microphone actually opens, so the permission question is not counted
- function clock(r){if(r.endAt)return;r.endAt=Date.now()+SECONDS*1000;done.hidden=false;
-  r.tick=setInterval(()=>{const left=Math.max(0,Math.ceil((r.endAt-Date.now())/1000));time.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)finish()},250)}
- function listen(r){if(!r||r.over)return;mic.hidden=true;
-  const rec=r.rec=new Rec();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;let quick=Date.now();
-  rec.onstart=()=>{quick=Date.now();clock(r);say.textContent='أستمع إليك…'};
-  rec.onresult=e=>{let live='';for(let k=e.resultIndex;k<e.results.length;k++){const t=e.results[k][0].transcript;
-    if(!e.results[k].isFinal){live+=t;continue}if(t!==r.last){r.last=t;hear(r,t)}live=t}
-   say.textContent=live;update()};
-  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='audio-capture'){r.blocked=true;say.textContent='لم يُسمح بالمايك. اسمح به من إعدادات المتصفح، أو اكتب الآيات.';clock(r)}
-   else if(e.error==='network')say.textContent='المايك يحتاج اتصالاً بالإنترنت.'};
-  // phones close the microphone after a pause: open it again while time remains
-  rec.onend=()=>{if(r!==round||r.over||r.blocked)return;if(Date.now()-quick<800){mic.hidden=false;say.textContent='توقف المايك. اضغط «تابع الاستماع».';return}setTimeout(()=>{if(r===round)listen(r)},250)};
-  try{rec.start()}catch{mic.hidden=false}}
- function finish(){const r=round;if(!r)return;stopRound();
-  done.hidden=mic.hidden=form.hidden=true;say.textContent='';
+  let note='اكتب الآيات آية آية.';
+  if(voice)try{const m=await openMic(part=>send(r,part));if(r!==round){m.close();return}r.mic=m;note='أستمع إليك… اسكت لحظة بعد كل آية، أو اضغط «انتهت الآية».'}
+   catch{note='لم يُسمح بالمايك. اكتب الآيات بدلاً من ذلك.'}
+  if(r!==round)return;
+  update();say.textContent=note;get.hidden=bar.hidden=start.hidden=typed.hidden=true;form.hidden=done.hidden=false;cut.hidden=!r.mic;clock(r)}
+ async function send(r,part){r.pending++;say.textContent='أتعرّف على قراءتك… تابع القراءة.';
+  try{const text=await model.read(part);if(r!==round)return;hear(r,text);update();say.textContent='سمعت: '+text}
+  catch(e){if(r!==round)return;say.textContent='تعذّر التعرف: '+e.message}
+  if(!--r.pending&&r.closing)finish()}
+ // the minute starts once the microphone is open, so the permission question is not counted
+ function clock(r){r.endAt=Date.now()+SECONDS*1000;
+  r.tick=setInterval(()=>{const left=Math.max(0,Math.ceil((r.endAt-Date.now())/1000));time.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)stopReading()},250)}
+ // no more listening; what was already read is still checked before the score is shown
+ function stopReading(){const r=round;if(!r||r.closing)return;clearInterval(r.tick);done.hidden=cut.hidden=form.hidden=true;
+  if(r.mic){r.mic.cut(false);r.mic.close();r.mic=null}r.closing=true;
+  if(r.pending)say.textContent='أراجع آخر قراءة…';else finish()}
+ function finish(){const r=round;if(!r)return;stopRound();say.textContent='';
   box.append(el('h2',null,'انتهت المحاولة'),el('div',null,'ذكرت '+r.got.size+' من '+r.cand.length+' آية ورد فيها اللفظ.'));
   const rest=el('details'),sum=el('summary',null,'الآيات التي لم تذكرها ('+(r.cand.length-r.got.size)+')');rest.append(sum,...r.cand.filter(c=>!r.got.has(c.i)).map(c=>verseRow(c.i,'•')));
   s.append(rest)}
