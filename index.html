@@ -57,7 +57,8 @@ h2{font-size:18px}
 .rec{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.rec audio{width:100%}
 #page{cursor:pointer}#page i.sel{background:#8EC5FF;mix-blend-mode:multiply;pointer-events:none}
 #pick{position:sticky;bottom:8px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;background:var(--card);border:2px solid var(--o);border-radius:14px;padding:8px}#pick b{width:100%;text-align:center}
-#cap{position:absolute;left:4%;right:4%;z-index:4;direction:rtl;background:#1d1a17e8;color:#fff;border-radius:12px;padding:8px 12px;text-align:center;font-size:15px;line-height:1.8;pointer-events:none}
+#cap{position:absolute;left:4%;right:4%;z-index:4;direction:rtl;background:#1d1a17e8;color:#fff;border-radius:12px;padding:8px 12px;text-align:center;font-size:15px;line-height:1.8;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+#tbar{display:flex;margin-top:6px;flex-wrap:wrap;gap:6px;justify-content:center;background:var(--card);border:2px solid var(--o);border-radius:14px;padding:6px}#tbar button{padding:6px 10px;font-size:14px}
 #cap.top{top:3%}#cap.bottom{bottom:3%}#page i.tf{background:#A8E6A1;mix-blend-mode:multiply;pointer-events:none}
 </style>
 </head>
@@ -71,6 +72,7 @@ h2{font-size:18px}
 <section id="mushaf" aria-label="صفحة المصحف">
  <div class="bar"><button id="prev">→ السابقة</button><label>صفحة <input id="jump" type="number" min="1" max="604" inputmode="numeric"></label><button id="next">التالية ←</button></div>
  <div id="page"><img id="img" alt=""></div>
+ <div id="tbar" hidden></div>
  <div id="pick" hidden></div>
  <p id="status" role="status"><small></small></p>
 </section>
@@ -109,7 +111,7 @@ function draw(){
  $('#jump').value=page;$('#prev').disabled=page<=1;$('#next').disabled=page>=604;
  const on=[...new Set(D.a.filter(a=>a[2]===page).map(a=>D.s[a[0]-1]))];
  $('#status small').textContent='في هذه الصفحة: '+on.map(n=>'سورة '+n).join('، ');
- paintAudio();paintTalk();paintChosen();
+ paintAudio();paintChosen();paintTalk();
  for(const d of [1,-1,4,8,-4])if(page+d>0&&page+d<605)fetchFile(file(page+d));
 }
 const address=()=>'#'+(view==='g'?kind+'-'+(group+1)+'-'+(occ+1):view==='p'?(all?'all-'+all+'-':'p-')+page:view);
@@ -226,18 +228,33 @@ const talk=new Audio();talk.preload='none';talk.controls=true;talk.style.width='
 let lesson=null,notes=null,captions=true,talkKey='';
 const atTime=(list,t,k)=>{let n=-1;while(n+1<list.length&&list[n+1][k]<=t)n++;return n};
 const verseIndex=(s,n)=>D.a.findIndex(a=>a[0]===s&&a[1]===n);
-function paintTalk(){const box=$('#page');box.querySelectorAll('i.tf,#cap').forEach(e=>e.remove());
- if(view!=='f'||!notes||(!talk.currentTime&&talk.paused))return;
- const t=talk.currentTime,v=atTime(notes.verses,t,1),i=verseIndex(lesson.surah,v<0?lesson.from:notes.verses[v][0]);if(D.a[i][2]!==page)return;
+function paintTalk(){const box=$('#page');box.querySelectorAll('i.tf').forEach(e=>e.remove());$('#tbar').hidden=view!=='f'||!notes||chosenVerse!==null;
+ if(view!=='f'||!notes||(!talk.currentTime&&talk.paused)){capBox.remove();return}
+ const t=talk.currentTime,v=atTime(notes.verses,t,1),i=verseIndex(lesson.surah,v<0?lesson.from:notes.verses[v][0]);if(D.a[i][2]!==page){capBox.remove();return}
  const small=page<3,W=small?843:807,H=small?1140:1205,cys=D.a[i][3].map(([l])=>small?414+52.7*l:112+70.4*l);
  if(v>=0)D.a[i][3].forEach(([l,lo,hi],k)=>{const h=small?50:66,m=el('i','tf');Object.assign(m.style,{left:lo/W*100+'%',width:(hi-lo)/W*100+'%',top:(cys[k]-h/2)/H*100+'%',height:h/H*100+'%'});box.append(m)});
- const c=atTime(notes.cap,t,0);if(!captions||c<0||t>notes.cap[c][1]+2.5)return;
+ const c=atTime(notes.cap,t,0);if(!captions||c<0||t>notes.cap[c][1]+2.5){capBox.remove();return}
  // the caption goes to the half of the page away from the verse being explained
- const d=el('div',null,notes.cap[c][2]);d.id='cap';d.className=(cys[0]+cys[cys.length-1])/2<H/2?'bottom':'top';box.append(d)}
+ capBox.textContent=notes.cap[c][2];if(!capBox.isConnected)box.append(capBox);
+ autoSide=(cys[0]+cys[cys.length-1])/2<H/2?'bottom':'top';placeCap()}
+// where the writing sits and how big it is: the listener's choice, remembered on this device
+let cc={y:null,size:15};try{cc={...cc,...JSON.parse(localStorage.getItem('cap'))}}catch{}
+const saveCap=()=>{try{localStorage.setItem('cap',JSON.stringify(cc))}catch{}};
+const capBox=el('div');capBox.id='cap';let autoSide='bottom',grab=null;
+function placeCap(){capBox.style.fontSize=cc.size+'px';capBox.className=cc.y===null?autoSide:'';if(cc.y===null){capBox.style.top='';return}
+ const room=$('#page').clientHeight,max=room?Math.max(0,100-capBox.offsetHeight/room*100):80;capBox.style.top=Math.min(cc.y,max)+'%'}
+capBox.onpointerdown=e=>{grab=e.clientY-capBox.getBoundingClientRect().top;capBox.setPointerCapture(e.pointerId);e.preventDefault()};
+capBox.onpointermove=e=>{if(grab===null)return;const r=$('#page').getBoundingClientRect();cc.y=Math.max(0,Math.min(100,(e.clientY-grab-r.top)/r.height*100));placeCap()};
+capBox.onpointerup=capBox.onpointercancel=()=>{if(grab!==null){grab=null;saveCap()}};
+for(const n of['click','touchstart','touchend'])capBox.addEventListener(n,e=>e.stopPropagation());
+function capTools(){const bar=$('#tbar'),set=(y,size)=>{cc.y=y;cc.size=Math.min(28,Math.max(11,size));saveCap();paintTalk()};
+ const play=btn('▶ تشغيل',()=>talk.paused?talk.play().catch(()=>{}):talk.pause());talk.addEventListener('play',()=>play.textContent='❚❚ إيقاف');talk.addEventListener('pause',()=>play.textContent='▶ تشغيل');
+ bar.append(play,btn('خط +',()=>set(cc.y,cc.size+2)),btn('خط −',()=>set(cc.y,cc.size-2)),btn('الكتابة أعلى',()=>set(0,cc.size)),btn('أسفل',()=>set(100,cc.size)),btn('تلقائي',()=>set(null,cc.size)))}
 function tick(){if(!notes||view!=='f')return;const t=talk.currentTime,v=atTime(notes.verses,t,1),p=D.a[verseIndex(lesson.surah,v<0?lesson.from:notes.verses[v][0])][2],key=v+':'+atTime(notes.cap,t,0)+':'+p;
  if(key!==talkKey){talkKey=key;if(page!==p)go(p);else paintTalk()}}
 talk.ontimeupdate=talk.onseeked=tick;talk.onended=talk.onpause=()=>paintTalk();
 talk.onplay=()=>{talkKey='';tick();paintTalk();if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})};
+capTools();
 talk.onerror=()=>{const m=$('#heard');if(m)m.textContent='تعذّر تشغيل الصوت. تأكد من رفع ملف الصوت مع الموقع.'};
 // load a lesson, then play it from the start of a verse if one is given
 async function openLesson(l,verse){const say=$('#heard');if(lesson!==l){lesson=l;notes=null;talk.src=l.file}
@@ -248,8 +265,11 @@ async function openLesson(l,verse){const say=$('#heard');if(lesson!==l){lesson=l
 function tafsirPage(s){
  s.append(el('div','box','استمع للتفسير: تُظلَّل الآية التي يشرحها الشيخ، ويظهر كلامه على المصحف.'));
  LESSONS.forEach(l=>{const item=el('div','rec'),b=btn(l.name,()=>{item.append(talk);openLesson(l);b.setAttribute('aria-current','true')},'item');b.append(el('small',null,l.by));item.append(b);if(lesson===l){item.append(talk);b.setAttribute('aria-current','true')}s.append(item)});
- const cc=btn(captions?'إخفاء الكتابة':'إظهار الكتابة',()=>{captions=!captions;cc.textContent=captions?'إخفاء الكتابة':'إظهار الكتابة';paintTalk()});
- const say=el('small');say.id='heard';s.append(cc,say,el('small',null,'الكتابة على المصحف مستخرجة آلياً من الصوت، وقد يقع فيها خطأ، فالمعتمد هو المسموع.'))}
+ const pickForm=el('form'),num=el('input');pickForm.id='find';num.type='number';num.inputMode='numeric';num.min=LESSONS[0].from;num.max=LESSONS[0].to;num.placeholder='رقم الآية (١-١٤١)';num.setAttribute('aria-label','رقم الآية');
+ pickForm.append(num,el('button',null,'شغّل من الآية'));pickForm.onsubmit=e=>{e.preventDefault();const l=LESSONS[0],n=+num.value;if(n>=l.from&&n<=l.to){s.querySelector('.rec').append(talk);openLesson(l,n)}else $('#heard').textContent='اكتب رقماً من '+l.from+' إلى '+l.to+'.'};
+ s.append(pickForm,el('small',null,'أو اضغط الآية في المصحف ثم «استمع لتفسيرها». ويمكنك سحب الكتابة بإصبعك إلى أي موضع.'));
+ const hide=btn(captions?'إخفاء الكتابة':'إظهار الكتابة',()=>{captions=!captions;hide.textContent=captions?'إخفاء الكتابة':'إظهار الكتابة';paintTalk()});
+ const say=el('small');say.id='heard';s.append(hide,say,el('small',null,'الكتابة على المصحف مستخرجة آلياً من الصوت، وقد يقع فيها خطأ، فالمعتمد هو المسموع.'))}
 
 // press any verse of the mushaf
 let chosenVerse=null;
@@ -263,11 +283,11 @@ function paintChosen(){const box=$('#page'),bar=$('#pick');box.querySelectorAll(
  const l=LESSONS.find(l=>l.surah===s&&n>=l.from&&n<=l.to);
  if(l)bar.append(btn('استمع لتفسيرها',()=>{chosenVerse=null;view='f';group=all=solo=null;render(true);openLesson(l,n)}));
  for(const[k,label]of[['m','المتطابقة'],['t','المتشابهة']]){const g=lists()[k].findIndex(x=>x.includes(i));if(g>=0)bar.append(btn(label,()=>{chosenVerse=null;pick(k,g,lists()[k][g].indexOf(i))}))}
- bar.append(btn('إغلاق',()=>{chosenVerse=null;paintChosen()}))}
+ bar.append(btn('إغلاق',()=>{chosenVerse=null;paintChosen();paintTalk()}))}
 function listen(r,at){chosenVerse=null;view='a';group=all=solo=null;rec=r;page=r.page;render(true);if(player.getAttribute('src')!==r.file)player.src=r.file;const seek=()=>{player.currentTime=at};if(player.readyState)seek();else player.addEventListener('loadedmetadata',seek,{once:true});player.play().catch(()=>{})}
 $('#page').addEventListener('click',e=>{if(!D||all)return;const box=$('#page').getBoundingClientRect(),small=page<3,W=small?843:807,H=small?1140:1205,x=(e.clientX-box.left)/box.width*W,y=(e.clientY-box.top)/box.height*H;
  const line=Math.round(small?(y-414)/52.7:(y-112)/70.4),i=D.a.findIndex(a=>a[2]===page&&a[3].some(([l,lo,hi])=>l===line&&x>=lo&&x<=hi));
- chosenVerse=i<0||i===chosenVerse?null:i;paintChosen()});
+ chosenVerse=i<0||i===chosenVerse?null:i;paintChosen();paintTalk()});
 function side(){
  const s=$('#side');s.textContent='';
  if(view==='g')card(s);
