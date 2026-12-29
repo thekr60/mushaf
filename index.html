@@ -202,7 +202,8 @@ let rec=null,frame=0;const player=new Audio();player.preload='none';player.contr
 function paintAudio(){const box=$('#page');box.querySelectorAll('i.w').forEach(e=>e.remove());if(view!=='a'||!rec||page!==rec.page)return;
  const t=player.currentTime;if(!t&&player.paused)return;let now=-1;rec.words.forEach((w,k)=>{if(t>=w[0])now=k});
  if(now<0)return;const cur=rec.words[now],lines=new Map(),done=player.ended;
- rec.words.slice(0,done?now+1:now).forEach(([,l,lo,hi])=>{const x=lines.get(l);lines.set(l,x?[Math.min(x[0],lo),Math.max(x[1],hi)]:[lo,hi])});
+ const starts=Object.values(rec.verses),from=Math.max(...starts.filter(v=>v<=cur[0]));
+ rec.words.slice(0,done?now+1:now).filter(w=>w[0]>=from).forEach(([,l,lo,hi])=>{const x=lines.get(l);lines.set(l,x?[Math.min(x[0],lo),Math.max(x[1],hi)]:[lo,hi])});
  // reading goes right to left, so the shared shade reaches the word being said
  if(!done&&lines.has(cur[1]))lines.get(cur[1])[0]=cur[3];
  const band=(cls,l,lo,hi)=>{const m=el('i',cls),h=64,cy=112+70.4*l;Object.assign(m.style,{left:lo/807*100+'%',width:(hi-lo)/807*100+'%',top:(cy-h/2)/1205*100+'%',height:h/1205*100+'%'});box.append(m)};
