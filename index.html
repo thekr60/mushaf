@@ -57,12 +57,14 @@ h2{font-size:18px}
 .rec{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.rec audio{width:100%}
 #page{cursor:pointer}#page i.sel{background:#8EC5FF;mix-blend-mode:multiply;pointer-events:none}
 #pick{position:sticky;bottom:8px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;background:var(--card);border:2px solid var(--o);border-radius:14px;padding:8px}#pick b{width:100%;text-align:center}
+#cap{position:absolute;left:4%;right:4%;z-index:4;direction:rtl;background:#1d1a17e8;color:#fff;border-radius:12px;padding:8px 12px;text-align:center;font-size:15px;line-height:1.8;pointer-events:none}
+#cap.top{top:3%}#cap.bottom{bottom:3%}#page i.tf{background:#A8E6A1;mix-blend-mode:multiply;pointer-events:none}
 </style>
 </head>
 <body>
 <header>
 <h1>المصحف والمتطابقات</h1>
-<nav><button data-v="p">المصحف</button><button data-v="s">السور</button><button data-v="m">المتطابقات</button><button data-v="t">المتشابهات</button><button data-v="q">الأسئلة</button><button data-v="a">الصوتيات</button></nav>
+<nav><button data-v="p">المصحف</button><button data-v="s">السور</button><button data-v="m">المتطابقات</button><button data-v="t">المتشابهات</button><button data-v="q">الأسئلة</button><button data-v="a">الصوتيات</button><button data-v="f">التفسير</button></nav>
 </header>
 <main>
 <section id="side" aria-label="القائمة"></section>
@@ -107,12 +109,12 @@ function draw(){
  $('#jump').value=page;$('#prev').disabled=page<=1;$('#next').disabled=page>=604;
  const on=[...new Set(D.a.filter(a=>a[2]===page).map(a=>D.s[a[0]-1]))];
  $('#status small').textContent='في هذه الصفحة: '+on.map(n=>'سورة '+n).join('، ');
- paintAudio();paintChosen();
+ paintAudio();paintTalk();paintChosen();
  for(const d of [1,-1,4,8,-4])if(page+d>0&&page+d<605)fetchFile(file(page+d));
 }
 const address=()=>'#'+(view==='g'?kind+'-'+(group+1)+'-'+(occ+1):view==='p'?(all?'all-'+all+'-':'p-')+page:view);
 function render(push){
- document.body.classList.toggle('listing',view==='m'||view==='t'||view==='q');stopRound();if(view!=='a')player.pause();
+ document.body.classList.toggle('listing',view==='m'||view==='t'||view==='q');stopRound();if(view!=='a')player.pause();if(view!=='f')talk.pause();
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===(view==='g'?kind:view)));
  side();if(view!=='m'&&view!=='t'&&view!=='q')draw();
  history[push?'pushState':'replaceState'](null,'',address())}
@@ -218,6 +220,37 @@ function audioPage(s){
  RECITE.forEach(r=>{const item=el('div','rec'),b=btn(r.name,()=>{if(rec!==r){rec=r;player.src=r.file}page=r.page;draw();history.replaceState(null,'',address());s.querySelectorAll('.rec button').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','true');item.append(player);player.play().catch(()=>{})},'item');
   item.append(b);s.append(item);if(rec===r){item.append(player);b.setAttribute('aria-current','true')}});
  const say=el('small');say.id='heard';s.append(say)}
+// التفسير: a lesson with the time each verse is read, and what is said, line by line
+const LESSONS=[{name:'سورة البقرة ١-١٤١ (الجزء الأول)',by:'الشيخ د. ياسر المحميد • جامع أبي حنيفة النعمان',file:'tafsir-01.m4a',data:'tafsir-01.json',surah:2,from:1,to:141}];
+const talk=new Audio();talk.preload='none';talk.controls=true;talk.style.width='100%';
+let lesson=null,notes=null,captions=true,talkKey='';
+const atTime=(list,t,k)=>{let n=-1;while(n+1<list.length&&list[n+1][k]<=t)n++;return n};
+const verseIndex=(s,n)=>D.a.findIndex(a=>a[0]===s&&a[1]===n);
+function paintTalk(){const box=$('#page');box.querySelectorAll('i.tf,#cap').forEach(e=>e.remove());
+ if(view!=='f'||!notes||(!talk.currentTime&&talk.paused))return;
+ const t=talk.currentTime,v=atTime(notes.verses,t,1),i=verseIndex(lesson.surah,v<0?lesson.from:notes.verses[v][0]);if(D.a[i][2]!==page)return;
+ const small=page<3,W=small?843:807,H=small?1140:1205,cys=D.a[i][3].map(([l])=>small?414+52.7*l:112+70.4*l);
+ if(v>=0)D.a[i][3].forEach(([l,lo,hi],k)=>{const h=small?50:66,m=el('i','tf');Object.assign(m.style,{left:lo/W*100+'%',width:(hi-lo)/W*100+'%',top:(cys[k]-h/2)/H*100+'%',height:h/H*100+'%'});box.append(m)});
+ const c=atTime(notes.cap,t,0);if(!captions||c<0||t>notes.cap[c][1]+2.5)return;
+ // the caption goes to the half of the page away from the verse being explained
+ const d=el('div',null,notes.cap[c][2]);d.id='cap';d.className=(cys[0]+cys[cys.length-1])/2<H/2?'bottom':'top';box.append(d)}
+function tick(){if(!notes||view!=='f')return;const t=talk.currentTime,v=atTime(notes.verses,t,1),p=D.a[verseIndex(lesson.surah,v<0?lesson.from:notes.verses[v][0])][2],key=v+':'+atTime(notes.cap,t,0)+':'+p;
+ if(key!==talkKey){talkKey=key;if(page!==p)go(p);else paintTalk()}}
+talk.ontimeupdate=talk.onseeked=tick;talk.onended=talk.onpause=()=>paintTalk();
+talk.onplay=()=>{talkKey='';tick();paintTalk();if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})};
+talk.onerror=()=>{const m=$('#heard');if(m)m.textContent='تعذّر تشغيل الصوت. تأكد من رفع ملف الصوت مع الموقع.'};
+// load a lesson, then play it from the start of a verse if one is given
+async function openLesson(l,verse){const say=$('#heard');if(lesson!==l){lesson=l;notes=null;talk.src=l.file}
+ talk.play().then(()=>{if(!notes)talk.pause()}).catch(()=>{});
+ if(!notes)try{notes=await get(l.data)}catch{if(say)say.textContent='تعذّر تحميل ملف التفسير. أعد المحاولة.';return}
+ if(verse!=null){const hit=notes.verses.filter(v=>v[0]<=verse).pop(),at=Math.max(0,hit?hit[1]-.3:0),seek=()=>{talk.currentTime=at};if(talk.readyState)seek();else talk.addEventListener('loadedmetadata',seek,{once:true})}
+ talkKey='';talk.play().catch(()=>{});tick()}
+function tafsirPage(s){
+ s.append(el('div','box','استمع للتفسير: تُظلَّل الآية التي يشرحها الشيخ، ويظهر كلامه على المصحف.'));
+ LESSONS.forEach(l=>{const item=el('div','rec'),b=btn(l.name,()=>{item.append(talk);openLesson(l);b.setAttribute('aria-current','true')},'item');b.append(el('small',null,l.by));item.append(b);if(lesson===l){item.append(talk);b.setAttribute('aria-current','true')}s.append(item)});
+ const cc=btn(captions?'إخفاء الكتابة':'إظهار الكتابة',()=>{captions=!captions;cc.textContent=captions?'إخفاء الكتابة':'إظهار الكتابة';paintTalk()});
+ const say=el('small');say.id='heard';s.append(cc,say,el('small',null,'الكتابة على المصحف مستخرجة آلياً من الصوت، وقد يقع فيها خطأ، فالمعتمد هو المسموع.'))}
+
 // press any verse of the mushaf
 let chosenVerse=null;
 function paintChosen(){const box=$('#page'),bar=$('#pick');box.querySelectorAll('i.sel').forEach(e=>e.remove());bar.textContent='';
@@ -227,6 +260,8 @@ function paintChosen(){const box=$('#page'),bar=$('#pick');box.querySelectorAll(
  bar.hidden=false;bar.append(el('b',null,where(i)));
  const [s,n]=D.a[i],r=RECITE.find(r=>r.surah===s&&n in r.verses);
  if(r)bar.append(btn('استمع من هنا',()=>listen(r,r.verses[n])));
+ const l=LESSONS.find(l=>l.surah===s&&n>=l.from&&n<=l.to);
+ if(l)bar.append(btn('استمع لتفسيرها',()=>{chosenVerse=null;view='f';group=all=solo=null;render(true);openLesson(l,n)}));
  for(const[k,label]of[['m','المتطابقة'],['t','المتشابهة']]){const g=lists()[k].findIndex(x=>x.includes(i));if(g>=0)bar.append(btn(label,()=>{chosenVerse=null;pick(k,g,lists()[k][g].indexOf(i))}))}
  bar.append(btn('إغلاق',()=>{chosenVerse=null;paintChosen()}))}
 function listen(r,at){chosenVerse=null;view='a';group=all=solo=null;rec=r;page=r.page;render(true);if(player.getAttribute('src')!==r.file)player.src=r.file;const seek=()=>{player.currentTime=at};if(player.readyState)seek();else player.addEventListener('loadedmetadata',seek,{once:true});player.play().catch(()=>{})}
@@ -240,6 +275,7 @@ function side(){
  else if(view==='t')pairsPage(s);
  else if(view==='q')quizPage(s);
  else if(view==='a')audioPage(s);
+ else if(view==='f')tafsirPage(s);
  else if(view==='s'){const l=el('div');l.id='list';D.s.forEach((n,k)=>{const b=btn(null,()=>{go(D.a[surahStart[k]][2]);if(innerWidth<=800)$('#mushaf').scrollIntoView({behavior:'smooth'})},'item');b.append(el('span',null,(k+1)+'. سورة '+n),el('small',null,'صفحة '+D.a[surahStart[k]][2]));l.append(b)});s.append(l)}
  else{
   if(all){s.append(el('div','box','كل '+NAMES[all].many+' مظللة. اضغط على أي آية مظللة لترى بطاقتها.'),btn('إلغاء التظليل',()=>{all=null;render(false)}));return}
@@ -342,10 +378,10 @@ function quizPage(s){
 }
 function route(){const p=location.hash.slice(1).split('-'),[v,a,b]=p;all=solo=group=null;
  if((v==='m'||v==='t')&&a){const g=+a-1;if(lists()[v][g]){pick(v,g,lists()[v][g][+b-1]!=null?+b-1:0,false);return}}
- if(v==='m'||v==='t'||v==='s'||v==='q'||v==='a'){view=v;if(v==='a')page=RECITE[0].page}
+ if(v==='m'||v==='t'||v==='s'||v==='q'||v==='a'||v==='f'){view=v;if(v==='a')page=RECITE[0].page;if(v==='f')page=2}
  else{view='p';if(v==='all'&&NAMES[a]){all=a;page=+b||1}else page=+a||1;page=Math.min(604,Math.max(1,page))}
  render(false)}
-document.querySelectorAll('nav button').forEach(x=>x.onclick=()=>{view=x.dataset.v;if(view==='a')page=rec?rec.page:RECITE[0].page;group=all=solo=null;query='';render(true);scrollTo({top:0})});
+document.querySelectorAll('nav button').forEach(x=>x.onclick=()=>{view=x.dataset.v;if(view==='a')page=rec?rec.page:RECITE[0].page;if(view==='f')page=2;group=all=solo=null;query='';render(true);scrollTo({top:0})});
 $('#prev').onclick=()=>go(page-1);$('#next').onclick=()=>go(page+1);$('#jump').onchange=e=>go(+e.target.value);
 addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||view==='m'||view==='t'||view==='q')return;if(e.key==='ArrowLeft')go(page+1);if(e.key==='ArrowRight')go(page-1)});
 let x0,y0;$('#page').addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
